@@ -59,6 +59,15 @@ body {
 .header-caption {
   color: #d6d3d1;
   font-size: 0.82rem;
+  text-align: right;
+}
+
+.home-version {
+  display: inline-block;
+  margin-left: 4px;
+  color: #fbbf24;
+  font-size: 0.75rem;
+  font-weight: 700;
 }
 
 .launchpad {
