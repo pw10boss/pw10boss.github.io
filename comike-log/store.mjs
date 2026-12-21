@@ -34,9 +34,17 @@ export async function create(type, data, userName) {
   });
 }
 
-export async function update(type, id, data) {
+export async function update(type, id, data, userName) {
   if (!["circles", "products"].includes(type)) throw new Error("このデータは編集できません");
-  await updateDoc(doc(reference(type), id), { ...data, updatedAt: serverTimestamp() });
+  const item = doc(reference(type), id);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(item);
+    if (!snapshot.exists() || snapshot.data().deletedAt ||
+        (snapshot.data().createdBy !== userName && userName !== "ADMIN")) {
+      throw new Error("自分が登録したデータ、またはADMINのみ編集できます");
+    }
+    transaction.update(item, { ...data, updatedAt: serverTimestamp() });
+  });
 }
 
 export async function remove(type, id, userName) {
@@ -44,8 +52,9 @@ export async function remove(type, id, userName) {
   const item = doc(reference(type), id);
   await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(item);
-    if (!snapshot.exists() || snapshot.data().createdBy !== userName || snapshot.data().deletedAt) {
-      throw new Error("自分が登録したデータのみ削除できます");
+    if (!snapshot.exists() || snapshot.data().deletedAt ||
+        (snapshot.data().createdBy !== userName && userName !== "ADMIN")) {
+      throw new Error("自分が登録したデータ、またはADMINのみ削除できます");
     }
     transaction.update(item, { deletedAt: serverTimestamp() });
   });

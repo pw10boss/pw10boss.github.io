@@ -1,4 +1,4 @@
-import { calculateBudget, escapeHtml as esc, parseLocations, parsePrice, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.2";
+import { calculateBudget, escapeHtml as esc, parseLocations, parsePrice, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.3";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +26,14 @@ const avatarStates = {
 
 function isSignedIn() {
   return session.ready && session.userName !== "ゲスト";
+}
+
+function isAdmin() {
+  return isSignedIn() && session.userName === "ADMIN";
+}
+
+function canManage(item) {
+  return isSignedIn() && (isAdmin() || item.createdBy === session.userName);
 }
 
 function notify(message) {
@@ -109,21 +117,21 @@ function render() {
   document.body.classList.toggle("event-open", showBudget);
 
   $("eventsList").innerHTML = data.events.length ? data.events.map((event) => `
-    <article class="card"><h2><button type="button" class="event-title" data-event="${esc(event.id)}">${esc(event.name)}</button></h2><p>${addressLink(event.address)}</p></article>`).join("")
+    <article class="card"><h2><button type="button" class="event-title" data-event="${esc(event.id)}">${esc(event.name)}</button></h2><p class="event-list-address">${addressLink(event.address)}</p></article>`).join("")
     : '<p class="muted">イベントはまだ登録されていません。</p>';
   const activeCircles = data.circles.filter((circle) => !circle.deletedAt);
   const activeProducts = data.products.filter((product) => !product.deletedAt);
   $("circlesList").innerHTML = activeCircles.length ? activeCircles.map((circle) => `
     <article class="card"><div class="circle-card-head">${circleAvatarHtml(circle, "circle-avatar-image")}<div class="circle-card-details"><h2>${esc(circle.name)}</h2><p class="muted">作者: ${esc(circle.author || "未登録")}</p>${xLink(circle.xUrl)}</div></div>
-      ${isSignedIn() ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-circle="${esc(circle.id)}">修正</button>
-      ${circle.createdBy === session.userName ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-circle="${esc(circle.id)}">削除</button>` : !circle.createdBy ? '<span class="muted">登録者不明のため削除できません</span>' : ""}</div>` : ""}
+      ${canManage(circle) ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-circle="${esc(circle.id)}">編集</button>
+      ${(isAdmin() || circle.createdBy === session.userName) ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-circle="${esc(circle.id)}">削除</button>` : ""}</div>` : ""}
     </article>`).join("")
     : '<p class="muted">サークルはまだ登録されていません。</p>';
   $("productsList").innerHTML = activeProducts.length ? activeProducts.map((product) => `
     <article class="card"><h2>${esc(product.name)}</h2><p>${esc(circleName(product.circleId))} · ${esc(product.type)} · ${yen(product.price)}</p>
     ${historyText(product.id) ? `<p class="warning">${esc(historyText(product.id))}</p>` : ""}
-    ${isSignedIn() ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-product="${esc(product.id)}">修正</button>
-    ${product.createdBy === session.userName ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-product="${esc(product.id)}">削除</button>` : !product.createdBy ? '<span class="muted">登録者不明のため削除できません</span>' : ""}</div>` : ""}
+    ${canManage(product) ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-product="${esc(product.id)}">編集</button>
+    ${(isAdmin() || product.createdBy === session.userName) ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-product="${esc(product.id)}">削除</button>` : ""}</div>` : ""}
     </article>`).join("")
     : '<p class="muted">商品はまだ登録されていません。</p>';
   if (!activeEvent) return;
@@ -349,7 +357,7 @@ attachForm("circleForm", () => {
     avatar: avatarStates.circle.data, xUrl: xUrl("circleX")
   };
   return editingCircleRecord
-    ? store.update("circles", editingCircleRecord, values)
+    ? store.update("circles", editingCircleRecord, values, session.userName)
     : store.create("circles", values, session.userName);
 });
 attachForm("productForm", () => {
@@ -358,7 +366,7 @@ attachForm("productForm", () => {
     type: $("productType").value, price: parsePrice($("productPrice").value)
   };
   return editingProductRecord
-    ? store.update("products", editingProductRecord, values)
+    ? store.update("products", editingProductRecord, values, session.userName)
     : store.create("products", values, session.userName);
 });
 attachForm("eventCircleForm", () => {
@@ -432,7 +440,7 @@ document.addEventListener("click", async (event) => {
   if (button.dataset.editCircle) {
     if (!requireLogin()) return;
     const circle = data.circles.find((item) => item.id === button.dataset.editCircle && !item.deletedAt);
-    if (!circle) return;
+    if (!circle || !canManage(circle)) return;
     editingCircleRecord = circle.id;
     $("circleForm").reset();
     resetAvatar("circle");
@@ -442,7 +450,7 @@ document.addEventListener("click", async (event) => {
     avatarStates.circle.data = circle.avatar || "";
     $("clearCircleAvatar").hidden = !avatarStates.circle.data;
     updateAvatarPreview("circle");
-    $("circleModalTitle").textContent = "サークル情報の修正";
+    $("circleModalTitle").textContent = "サークル情報の編集";
     $("circleSubmit").textContent = "保存";
     modal("circleModal");
     return;
@@ -450,7 +458,7 @@ document.addEventListener("click", async (event) => {
   if (button.dataset.editProduct) {
     if (!requireLogin()) return;
     const product = data.products.find((item) => item.id === button.dataset.editProduct && !item.deletedAt);
-    if (!product) return;
+    if (!product || !canManage(product)) return;
     editingProductRecord = product.id;
     $("productForm").reset();
     const circles = data.circles.filter((item) => !item.deletedAt || item.id === product.circleId);
@@ -460,7 +468,7 @@ document.addEventListener("click", async (event) => {
     $("productName").value = product.name;
     $("productType").value = product.type;
     $("productPrice").value = String(product.price);
-    $("productModalTitle").textContent = "商品情報の修正";
+    $("productModalTitle").textContent = "商品情報の編集";
     $("productSubmit").textContent = "保存";
     modal("productModal");
     return;
@@ -470,7 +478,7 @@ document.addEventListener("click", async (event) => {
     const type = button.dataset.removeCircle ? "circles" : "products";
     const id = button.dataset.removeCircle || button.dataset.removeProduct;
     const item = data[type].find((entry) => entry.id === id);
-    if (!item || item.createdBy !== session.userName || item.deletedAt) return;
+    if (!item || (!isAdmin() && item.createdBy !== session.userName) || item.deletedAt) return;
     const label = type === "circles" ? "サークル" : "同人誌";
     if (!confirm(`${label}「${item.name}」を一覧から削除しますか？イベントや購入履歴の表示は維持されます。`)) return;
     button.disabled = true;
@@ -585,7 +593,7 @@ async function initialize() {
     showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
   }
   try {
-    store = await import("./store.mjs?v=0.1.2");
+    store = await import("./store.mjs?v=0.1.3");
     storeReady = true;
     connectPlans();
     for (const type of types) {

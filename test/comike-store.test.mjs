@@ -74,7 +74,7 @@ test("new circles and event participation are saved together without duplicates"
   assert.equal(store.docs.get("comike_event_circles/e__new1").locations.length, 2);
 });
 
-test("circles and products record their creator, and only the creator can hide them", async () => {
+test("creator and ADMIN can hide circles and products, but other users cannot", async () => {
   const store = await setup();
   await store.create("circles", { name: "サークル" }, "Alice");
   await store.create("products", { name: "本" }, "Alice");
@@ -87,6 +87,8 @@ test("circles and products record their creator, and only the creator can hide t
   await assert.rejects(store.remove("products", "new2", "Bob"), /自分が登録した/);
   store.docs.set("comike_circles/legacy", { name: "登録者不明" });
   await assert.rejects(store.remove("circles", "legacy", "Alice"), /自分が登録した/);
+  await store.remove("circles", "legacy", "ADMIN");
+  assert.ok(store.docs.get("comike_circles/legacy").deletedAt);
   await store.remove("circles", "new1", "Alice");
   await store.remove("products", "new2", "Alice");
   assert.ok(store.docs.get("comike_circles/new1").deletedAt);
@@ -94,15 +96,17 @@ test("circles and products record their creator, and only the creator can hide t
   await assert.rejects(store.remove("circles", "new1", "Alice"), /自分が登録した/);
 });
 
-test("circle and product fields can be updated", async () => {
+test("only the creator or ADMIN can update circle and product fields", async () => {
   const store = await setup();
   store.docs.set("comike_circles/c1", { name: "旧名", createdBy: "Alice" });
   store.docs.set("comike_products/p1", { name: "旧刊", createdBy: "Alice" });
-  await store.update("circles", "c1", { name: "新名" });
-  await store.update("products", "p1", { name: "新刊" });
+  await assert.rejects(store.update("circles", "c1", { name: "無断変更" }, "Bob"), /ADMINのみ編集できます/);
+  await assert.rejects(store.update("products", "p1", { name: "無断変更" }, "Bob"), /ADMINのみ編集できます/);
+  await store.update("circles", "c1", { name: "新名" }, "Alice");
+  await store.update("products", "p1", { name: "新刊" }, "ADMIN");
   assert.equal(store.docs.get("comike_circles/c1").name, "新名");
   assert.equal(store.docs.get("comike_products/p1").name, "新刊");
-  await assert.rejects(store.update("events", "e1", { name: "更新不可" }), /編集できません/);
+  await assert.rejects(store.update("events", "e1", { name: "更新不可" }, "ADMIN"), /編集できません/);
 });
 
 test("new products created from purchase plans retain their creator", async () => {
