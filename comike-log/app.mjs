@@ -2,6 +2,7 @@ import { calculateBudget, escapeHtml as esc, formatDayLocations, locationsForDay
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 
 const $ = (id) => document.getElementById(id);
+const removeIcon = '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>';
 const data = { events: [], circles: [], products: [], eventCircles: [], plans: [] };
 let store;
 let session = { userName: "ゲスト", ready: false };
@@ -132,7 +133,7 @@ function render() {
   const activeEvents = data.events.filter((event) => !event.deletedAt);
   $("eventsList").innerHTML = activeEvents.length ? activeEvents.map((event) => `
     <article class="card event-card">
-      ${canManage(event) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event="${esc(event.id)}" aria-label="${esc(event.name)}を削除" title="イベントを削除">×</button>` : ""}
+      ${canManage(event) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event="${esc(event.id)}" aria-label="${esc(event.name)}を削除" title="イベントを削除">${removeIcon}</button>` : ""}
       <h2><button type="button" class="event-title" data-event="${esc(event.id)}">${esc(event.name)}</button></h2><p class="event-list-address">${addressLink(event.address)}</p>
     </article>`).join("")
     : '<p class="muted">イベントはまだ登録されていません。</p>';
@@ -186,7 +187,7 @@ function render() {
     const circle = data.circles.find((item) => item.id === entry.circleId);
     const circlePlans = plans.filter((item) => item.eventCircleId === entry.id);
     return `<article class="card event-circle-card">
-      ${isSignedIn() && (isAdmin() || entry.createdBy === session.userName) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event-circle="${esc(entry.id)}" aria-label="イベントから削除" title="イベントから削除">×</button>` : ""}
+      ${isSignedIn() && (isAdmin() || entry.createdBy === session.userName) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event-circle="${esc(entry.id)}" aria-label="イベントから削除" title="イベントから削除">${removeIcon}</button>` : ""}
       <div class="circle-card-head">${circleAvatarHtml(circle)}<div class="circle-card-details"><h2>${esc(circle?.name || "不明なサークル")}</h2><p class="muted">作者: ${esc(circle?.author || "未登録")} ${xLink(circle?.xUrl)}</p></div></div>
       <div>${(multiDay ? locationsForDay(entry.locations, activeDay) : (entry.locations || [])).map((location) => `<span class="tag">${esc(location)}</span>`).join("") || '<span class="muted">配置未登録</span>'}</div>
       <div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-locations="${esc(entry.id)}">配置を編集</button>
