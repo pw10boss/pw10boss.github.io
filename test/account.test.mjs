@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
-async function setup({ failImport = false } = {}) {
+async function setup({ failImport = false, compressAvatarImage = async () => "data:image/jpeg;base64,abc" } = {}) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) {
       elements.set(id, {
         value: "", textContent: "", hidden: false, disabled: false, handlers: {},
         addEventListener(type, handler) { this.handlers[type] = handler; },
-        reset() {}, showModal() {}, close() {}
+        reset() {}, showModal() {}, close() {}, replaceChildren(child) { this.child = child; }
       });
     }
     return elements.get(id);
@@ -40,13 +40,14 @@ async function setup({ failImport = false } = {}) {
     findUserByName: (users, name) => users.find((user) => user.name.toLowerCase() === name.toLowerCase())
   };
   const source = (await readFile(new URL("../home/account.js", import.meta.url), "utf8"))
+    .replace('import { compressAvatarImage } from "./avatar.mjs";', "")
     .replace('import("/ramen-log/js/state.js?v=1.5.2")', failImport ? "Promise.reject(new Error('offline'))" : "Promise.resolve(mockState)")
     .replace('import("/ramen-log/js/firebase.js?v=1.5.2")', "Promise.resolve(mockFirebase)")
     .replace('import("/ramen-log/js/account-helpers.mjs")', "Promise.resolve(mockHelpers)");
   vm.runInNewContext(source, {
-    document: { getElementById: element },
+    document: { getElementById: element, createElement: () => ({}) },
     window: { addEventListener(type, handler) { windowHandlers[type] = handler; } },
-    mockState: stateModule, mockFirebase: firebaseModule, mockHelpers: helpersModule,
+    mockState: stateModule, mockFirebase: firebaseModule, mockHelpers: helpersModule, compressAvatarImage,
     console: { error() {} }
   });
   await new Promise((resolve) => setImmediate(resolve));
@@ -97,4 +98,49 @@ test("HOME reports account loading failure", async () => {
   const app = await setup({ failImport: true });
   assert.match(app.element("accountStatus").textContent, /読み込めません/);
   assert.equal(app.element("loginForm").hidden, true);
+});
+
+test("registration saves the selected avatar and supports clearing it", async () => {
+  const app = await setup();
+  app.subscription.onUsersUpdated([]);
+  app.element("newName").value = "Bob";
+  app.element("newPassword").value = "1234";
+  await app.element("newAvatar").handlers.change({ target: { files: [{}] } });
+  assert.equal(app.element("avatarPreview").child.src, "data:image/jpeg;base64,abc");
+  await app.element("registerForm").handlers.submit({ preventDefault() {} });
+  assert.equal(app.writes[0].payload.avatar, "data:image/jpeg;base64,abc");
+  assert.equal(app.element("clearAvatarBtn").hidden, true);
+});
+
+test("image processing failure prevents registration until the image is cleared", async () => {
+  const app = await setup({ compressAvatarImage: async () => { throw new Error("bad image"); } });
+  app.subscription.onUsersUpdated([]);
+  app.element("newName").value = "Bob";
+  app.element("newPassword").value = "1234";
+  await app.element("newAvatar").handlers.change({ target: { files: [{}] } });
+  assert.equal(app.element("registerBtn").disabled, true);
+  assert.match(app.element("accountMessage").textContent, /読み込めません/);
+  await app.element("registerForm").handlers.submit({ preventDefault() {} });
+  assert.equal(app.writes.length, 0);
+  app.element("clearAvatarBtn").handlers.click();
+  assert.equal(app.element("registerBtn").disabled, false);
+  await app.element("registerForm").handlers.submit({ preventDefault() {} });
+  assert.equal(app.writes[0].payload.avatar, "");
+});
+
+test("clearing an image while it is processing does not restore the old image", async () => {
+  let resolveImage;
+  const app = await setup({
+    compressAvatarImage: () => new Promise((resolve) => { resolveImage = resolve; })
+  });
+  app.subscription.onUsersUpdated([]);
+  app.element("newName").value = "Bob";
+  app.element("newPassword").value = "1234";
+  const processing = app.element("newAvatar").handlers.change({ target: { files: [{}] } });
+  assert.equal(app.element("registerBtn").disabled, true);
+  app.element("clearAvatarBtn").handlers.click();
+  resolveImage("data:image/jpeg;base64,stale");
+  await processing;
+  await app.element("registerForm").handlers.submit({ preventDefault() {} });
+  assert.equal(app.writes[0].payload.avatar, "");
 });

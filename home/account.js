@@ -1,8 +1,36 @@
+import { compressAvatarImage } from "./avatar.mjs";
+
 const $ = (id) => document.getElementById(id);
 let account;
 let usersReady = false;
 let accountError = "";
 let registerPending = false;
+let avatarData = "";
+let avatarProcessing = false;
+let avatarFailed = false;
+let avatarRequestId = 0;
+
+function updateAvatarPreview() {
+  const preview = $("avatarPreview");
+  if (avatarData) {
+    const image = document.createElement("img");
+    image.src = avatarData;
+    image.alt = "アイコン";
+    preview.replaceChildren(image);
+  } else {
+    preview.textContent = $("newName").value.trim().slice(0, 1) || "?";
+  }
+}
+
+function clearAvatar() {
+  avatarRequestId++;
+  avatarData = "";
+  avatarProcessing = false;
+  avatarFailed = false;
+  $("newAvatar").value = "";
+  $("clearAvatarBtn").hidden = true;
+  updateAvatarPreview();
+}
 
 function renderAccount() {
   if (!account) {
@@ -21,15 +49,52 @@ function renderAccount() {
   $("loginForm").hidden = !guest || !usersReady;
   $("registerForm").hidden = !guest || !usersReady;
   $("logoutBtn").hidden = guest;
-  $("registerBtn").disabled = registerPending;
+  $("registerBtn").disabled = registerPending || avatarProcessing || avatarFailed;
 }
 
 $("openAccountBtn").addEventListener("click", () => {
-  $("accountMessage").textContent = "";
+  $("accountMessage").textContent = avatarFailed
+    ? "アイコン画像を読み込めませんでした。別の画像を選ぶか、消去してください。"
+    : "";
   renderAccount();
   $("accountDialog").showModal();
 });
 $("closeAccountBtn").addEventListener("click", () => $("accountDialog").close());
+$("closeRegisterBtn").addEventListener("click", () => $("accountDialog").close());
+$("newName").addEventListener("input", updateAvatarPreview);
+$("clearAvatarBtn").addEventListener("click", () => {
+  clearAvatar();
+  $("accountMessage").textContent = "";
+  renderAccount();
+});
+$("newAvatar").addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const requestId = ++avatarRequestId;
+  avatarData = "";
+  avatarProcessing = true;
+  avatarFailed = false;
+  $("clearAvatarBtn").hidden = false;
+  $("accountMessage").textContent = "";
+  updateAvatarPreview();
+  renderAccount();
+  try {
+    const result = await compressAvatarImage(file);
+    if (requestId !== avatarRequestId) return;
+    avatarData = result;
+    updateAvatarPreview();
+  } catch (error) {
+    if (requestId !== avatarRequestId) return;
+    console.error(error);
+    avatarFailed = true;
+    $("accountMessage").textContent = "アイコン画像を読み込めませんでした。別の画像を選ぶか、消去してください。";
+  } finally {
+    if (requestId === avatarRequestId) {
+      avatarProcessing = false;
+      renderAccount();
+    }
+  }
+});
 
 $("logoutBtn").addEventListener("click", () => {
   account.setActiveUser(account.GUEST_NAME);
@@ -61,7 +126,7 @@ $("loginForm").addEventListener("submit", (event) => {
 
 $("registerForm").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!usersReady || !account || registerPending) return;
+  if (!usersReady || !account || registerPending || avatarProcessing || avatarFailed) return;
   const name = $("newName").value.trim();
   const password = $("newPassword").value;
   if (!account.isValidNewUsername(name) || !/^\d{4}$/.test(password)) {
@@ -80,13 +145,14 @@ $("registerForm").addEventListener("submit", async (event) => {
     await account.createUserDoc(`user_${encodeURIComponent(normalizedName.toLowerCase())}`, {
       name: normalizedName,
       password,
-      avatar: "",
+      avatar: avatarData,
       isMaster: false,
       order: account.state.users.length + 10,
       updatedAt: Date.now()
     });
     account.setActiveUser(normalizedName);
     $("registerForm").reset();
+    clearAvatar();
   } catch (error) {
     console.error(error);
     $("accountMessage").textContent = error?.code === "username-already-exists"
