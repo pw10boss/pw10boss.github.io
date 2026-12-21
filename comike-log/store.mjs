@@ -24,13 +24,37 @@ export function subscribePlans(userName, onUpdate, onError) {
   }, onError);
 }
 
-export async function create(type, data) {
-  await addDoc(reference(type), { ...data, createdAt: serverTimestamp() });
+export async function create(type, data, userName) {
+  const owner = ["circles", "products"].includes(type);
+  if (owner && !userName) throw new Error("登録者が確認できません");
+  await addDoc(reference(type), {
+    ...data,
+    ...(owner ? { createdBy: userName } : {}),
+    createdAt: serverTimestamp()
+  });
 }
 
-export async function createEventCircle(eventId, circleId, locations, newCircle) {
+export async function update(type, id, data) {
+  if (!["circles", "products"].includes(type)) throw new Error("このデータは編集できません");
+  await updateDoc(doc(reference(type), id), { ...data, updatedAt: serverTimestamp() });
+}
+
+export async function remove(type, id, userName) {
+  if (!["circles", "products"].includes(type) || !userName) throw new Error("削除できません");
+  const item = doc(reference(type), id);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(item);
+    if (!snapshot.exists() || snapshot.data().createdBy !== userName || snapshot.data().deletedAt) {
+      throw new Error("自分が登録したデータのみ削除できます");
+    }
+    transaction.update(item, { deletedAt: serverTimestamp() });
+  });
+}
+
+export async function createEventCircle(eventId, circleId, locations, newCircle, userName) {
   let newRef;
   if (newCircle) {
+    if (!userName) throw new Error("登録者が確認できません");
     newRef = doc(reference("circles"));
     circleId = newRef.id;
   }
@@ -38,7 +62,7 @@ export async function createEventCircle(eventId, circleId, locations, newCircle)
   const eventCircle = doc(reference("eventCircles"), id);
   await runTransaction(db, async (transaction) => {
     if ((await transaction.get(eventCircle)).exists()) throw new Error("このサークルはイベントに登録済みです");
-    if (newRef) transaction.set(newRef, { ...newCircle, createdAt: serverTimestamp() });
+    if (newRef) transaction.set(newRef, { ...newCircle, createdBy: userName, createdAt: serverTimestamp() });
     transaction.set(eventCircle, { eventId, circleId, locations, createdAt: serverTimestamp() });
   });
 }
@@ -53,7 +77,7 @@ export async function createPlan({ eventId, eventCircleId, circleId, productId, 
   const plan = doc(reference("plans"), id);
   await runTransaction(db, async (transaction) => {
     if ((await transaction.get(plan)).exists()) throw new Error("この商品は購入予定に登録済みです");
-    if (product) transaction.set(product, { ...newProduct, circleId, createdAt: serverTimestamp() });
+    if (product) transaction.set(product, { ...newProduct, circleId, createdBy: userName, createdAt: serverTimestamp() });
     transaction.set(plan, {
       eventId, eventCircleId, circleId, productId, userName, price, status: "planned", createdAt: serverTimestamp()
     });

@@ -15,6 +15,7 @@ button { cursor: pointer; }
 .warning { color: #b45309; font-size: 0.84rem; font-weight: 700; }
 .warning:empty, .error:empty { display: none; }
 .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.card-actions .btn-danger-ghost { background: #fff1f2; border: 1px solid #fecdd3; color: #be123c; font-weight: 700; padding: 5px 9px; border-radius: 8px; font-size: 0.76rem; }
 .card a { color: #b45309; }
 .tag { display: inline-block; margin: 3px 4px 3px 0; padding: 3px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 0.8rem; }
 .plan { padding: 10px 0; border-top: 1px solid #e5dfd7; }

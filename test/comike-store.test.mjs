@@ -10,7 +10,7 @@ async function setup() {
   const source = (await readFile(new URL("../comike-log/store.mjs", import.meta.url), "utf8"))
     .replace(/import\s+\{[\s\S]*?\}\s+from\s+"https:[^"]+";\s*/g, "")
     .replace('import { db } from "/home/firebase.mjs?v=0.3.2";', "")
-    .replace(/^export /gm, "") + "\nglobalThis.exports = { createPlan, createEventCircle, removePlan, subscribePlans, setPlanStatus };";
+    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, removePlan, subscribePlans, setPlanStatus };";
   const context = {
     db: {},
     collection: (_db, name) => ({ name }),
@@ -19,13 +19,18 @@ async function setup() {
     query: (collectionRef, condition) => ({ collectionRef, condition }),
     onSnapshot: (ref, success, failure) => { subscriptions.push({ ref, success, failure }); return () => {}; },
     serverTimestamp: () => "time",
-    addDoc: async () => {},
+    addDoc: async (collectionRef, values) => {
+      const id = `new${++sequence}`;
+      docs.set(`${collectionRef.name}/${id}`, values);
+      return { id };
+    },
     updateDoc: async (ref, values) => docs.set(ref.key, { ...docs.get(ref.key), ...values }),
     runTransaction: async (_db, callback) => {
       const operations = [];
       await callback({
         get: async (ref) => ({ exists: () => docs.has(ref.key), data: () => docs.get(ref.key) }),
         set: (ref, value) => operations.push(() => docs.set(ref.key, value)),
+        update: (ref, value) => operations.push(() => docs.set(ref.key, { ...docs.get(ref.key), ...value })),
         delete: (ref) => operations.push(() => docs.delete(ref.key))
       });
       operations.forEach((op) => op());
@@ -61,9 +66,50 @@ test("duplicate plans do not overwrite purchase history and another user has a s
 
 test("new circles and event participation are saved together without duplicates", async () => {
   const store = await setup();
-  await store.createEventCircle("e", "", ["1日目 東A-10b", "2日目 西1"], { name: "サークル" });
+  await store.createEventCircle("e", "", ["1日目 東A-10b", "2日目 西1"], { name: "サークル" }, "Alice");
   assert.equal(store.docs.get("comike_circles/new1").name, "サークル");
+  assert.equal(store.docs.get("comike_circles/new1").createdBy, "Alice");
   assert.equal(store.docs.get("comike_event_circles/e__new1").locations.length, 2);
   await assert.rejects(store.createEventCircle("e", "new1", [], null), /登録済み/);
   assert.equal(store.docs.get("comike_event_circles/e__new1").locations.length, 2);
+});
+
+test("circles and products record their creator, and only the creator can hide them", async () => {
+  const store = await setup();
+  await store.create("circles", { name: "サークル" }, "Alice");
+  await store.create("products", { name: "本" }, "Alice");
+  await assert.rejects(store.create("circles", { name: "登録者なし" }), /登録者/);
+  const circle = store.docs.get("comike_circles/new1");
+  const product = store.docs.get("comike_products/new2");
+  assert.equal(circle.createdBy, "Alice");
+  assert.equal(product.createdBy, "Alice");
+  await assert.rejects(store.remove("circles", "new1", "Bob"), /自分が登録した/);
+  await assert.rejects(store.remove("products", "new2", "Bob"), /自分が登録した/);
+  store.docs.set("comike_circles/legacy", { name: "登録者不明" });
+  await assert.rejects(store.remove("circles", "legacy", "Alice"), /自分が登録した/);
+  await store.remove("circles", "new1", "Alice");
+  await store.remove("products", "new2", "Alice");
+  assert.ok(store.docs.get("comike_circles/new1").deletedAt);
+  assert.ok(store.docs.get("comike_products/new2").deletedAt);
+  await assert.rejects(store.remove("circles", "new1", "Alice"), /自分が登録した/);
+});
+
+test("circle and product fields can be updated", async () => {
+  const store = await setup();
+  store.docs.set("comike_circles/c1", { name: "旧名", createdBy: "Alice" });
+  store.docs.set("comike_products/p1", { name: "旧刊", createdBy: "Alice" });
+  await store.update("circles", "c1", { name: "新名" });
+  await store.update("products", "p1", { name: "新刊" });
+  assert.equal(store.docs.get("comike_circles/c1").name, "新名");
+  assert.equal(store.docs.get("comike_products/p1").name, "新刊");
+  await assert.rejects(store.update("events", "e1", { name: "更新不可" }), /編集できません/);
+});
+
+test("new products created from purchase plans retain their creator", async () => {
+  const store = await setup();
+  await store.createPlan({
+    eventId: "e", eventCircleId: "ec", circleId: "c", productId: "",
+    userName: "Alice", price: 600, newProduct: { name: "新刊", type: "漫画", price: 600 }
+  });
+  assert.equal(store.docs.get("comike_products/new1").createdBy, "Alice");
 });
