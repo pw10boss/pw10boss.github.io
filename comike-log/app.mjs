@@ -1,4 +1,5 @@
-import { calculateBudget, escapeHtml as esc, parseLocations, parsePrice, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.0";
+import { calculateBudget, escapeHtml as esc, parseLocations, parsePrice, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.1";
+import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 
 const $ = (id) => document.getElementById(id);
 const data = { events: [], circles: [], products: [], eventCircles: [], plans: [] };
@@ -8,6 +9,7 @@ let activeEvent = "";
 let activeTab = "events";
 let planCircle = "";
 let editingCircle = "";
+let selectedEventCircle = "";
 let unsubscribePlans;
 let plansUser = "";
 let plansReady = false;
@@ -15,6 +17,10 @@ let storeReady = false;
 const loaded = new Set();
 const failures = new Map();
 const types = ["events", "circles", "products", "eventCircles"];
+const avatarStates = {
+  circle: { data: "", processing: false, failed: false, requestId: 0 },
+  eventCircle: { data: "", processing: false, failed: false, requestId: 0 }
+};
 
 function isSignedIn() {
   return session.ready && session.userName !== "ゲスト";
@@ -69,6 +75,13 @@ function addressLink(value) {
   return value ? `<a href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(value)}" target="_blank" rel="noopener noreferrer">${esc(value)} ↗</a>` : "住所未登録";
 }
 
+function circleAvatarHtml(circle, className = "circle-avatar-image") {
+  const initial = esc((circle?.name || "?").slice(0, 1));
+  return circle?.avatar
+    ? `<img class="${className}" src="${esc(circle.avatar)}" alt="${esc(circle.name || "サークル")}" />`
+    : `<span class="${className}" aria-hidden="true">${initial}</span>`;
+}
+
 function historyText(productId) {
   const history = ownPlans().filter((plan) => plan.productId === productId && ["bought", "soldout"].includes(plan.status));
   if (!history.length) return "";
@@ -94,11 +107,10 @@ function render() {
   document.body.classList.toggle("event-open", showBudget);
 
   $("eventsList").innerHTML = data.events.length ? data.events.map((event) => `
-    <article class="card"><h2>${esc(event.name)}</h2><p>${addressLink(event.address)}</p>
-    <div class="card-actions"><button type="button" class="btn-secondary" data-event="${esc(event.id)}">イベントを開く</button></div></article>`).join("")
+    <article class="card"><h2><button type="button" class="event-title" data-event="${esc(event.id)}">${esc(event.name)}</button></h2><p>${addressLink(event.address)}</p></article>`).join("")
     : '<p class="muted">イベントはまだ登録されていません。</p>';
   $("circlesList").innerHTML = data.circles.length ? data.circles.map((circle) => `
-    <article class="card"><h2>${esc(circle.name)}</h2><p>作者: ${esc(circle.author || "未登録")}</p>${xLink(circle.xUrl)}</article>`).join("")
+    <article class="card"><div class="circle-card-head">${circleAvatarHtml(circle, "circle-avatar-image")}<div class="circle-card-details"><h2>${esc(circle.name)}</h2><p class="muted">作者: ${esc(circle.author || "未登録")}</p>${xLink(circle.xUrl)}</div></div></article>`).join("")
     : '<p class="muted">サークルはまだ登録されていません。</p>';
   $("productsList").innerHTML = data.products.length ? data.products.map((product) => `
     <article class="card"><h2>${esc(product.name)}</h2><p>${esc(circleName(product.circleId))} · ${esc(product.type)} · ${yen(product.price)}</p>
@@ -126,7 +138,7 @@ function render() {
     const circle = data.circles.find((item) => item.id === entry.circleId);
     const circlePlans = plans.filter((item) => item.eventCircleId === entry.id);
     return `<article class="card">
-      <h2>${esc(circle?.name || "不明なサークル")}</h2><p class="muted">作者: ${esc(circle?.author || "未登録")} ${xLink(circle?.xUrl)}</p>
+      <div class="circle-card-head">${circleAvatarHtml(circle)}<div class="circle-card-details"><h2>${esc(circle?.name || "不明なサークル")}</h2><p class="muted">作者: ${esc(circle?.author || "未登録")} ${xLink(circle?.xUrl)}</p></div></div>
       <div>${(entry.locations || []).map((location) => `<span class="tag">${esc(location)}</span>`).join("") || '<span class="muted">配置未登録</span>'}</div>
       <div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-locations="${esc(entry.id)}">配置を編集</button>
       <button type="button" class="btn-primary requires-login" data-add-plan="${esc(entry.id)}">＋ 買いたい商品</button></div>
@@ -146,10 +158,96 @@ function render() {
 function option(value, label) { return `<option value="${esc(value)}">${esc(label)}</option>`; }
 function options(items, label) { return items.map((item) => option(item.id, label(item))).join(""); }
 
+function renderEventCircleChoices() {
+  const choices = [
+    ...data.circles.map((circle) => `
+      <button class="circle-choice" type="button" data-select-circle="${esc(circle.id)}" aria-pressed="${selectedEventCircle === circle.id}">
+        ${circleAvatarHtml(circle, "circle-avatar-image")}
+        <span class="circle-choice-info"><span class="circle-choice-name">${esc(circle.name)}</span><span class="circle-choice-author">作者: ${esc(circle.author || "未登録")}</span></span>
+      </button>`),
+    `<button class="circle-choice" type="button" data-select-circle="__new" aria-pressed="${selectedEventCircle === "__new"}">
+      <span class="circle-avatar-image" aria-hidden="true">＋</span><span class="circle-choice-info"><span class="circle-choice-name">新しいサークルを登録</span><span class="circle-choice-author">一覧にないサークルはこちら</span></span>
+    </button>`
+  ];
+  $("eventCircleChoices").innerHTML = choices.join("");
+  $("eventCircleSelectionError").hidden = true;
+}
+
 function updateNewCircleFields() {
-  const isNew = $("eventCircleSelect").value === "__new";
+  const isNew = selectedEventCircle === "__new";
   $("newCircleFields").hidden = !isNew;
   $("eventNewCircleName").required = isNew;
+}
+
+function updateAvatarPreview(key) {
+  const isCircle = key === "circle";
+  const input = $(isCircle ? "circleName" : "eventNewCircleName");
+  let preview = $(isCircle ? "circleAvatarPreview" : "eventNewCircleAvatarPreview");
+  const state = avatarStates[key];
+  if (!state.data) {
+    preview.textContent = input.value.trim().slice(0, 1) || "?";
+    return;
+  }
+  const image = document.createElement("img");
+  image.className = "circle-avatar-image circle-avatar-preview";
+  image.src = state.data;
+  image.alt = "サークル画像プレビュー";
+  image.id = preview.id;
+  preview.replaceWith(image);
+}
+
+function resetAvatar(key) {
+  const isCircle = key === "circle";
+  const state = avatarStates[key];
+  state.requestId++;
+  state.data = "";
+  state.processing = false;
+  state.failed = false;
+  const input = $(isCircle ? "circleAvatarInput" : "eventNewCircleAvatarInput");
+  input.value = "";
+  $(isCircle ? "clearCircleAvatar" : "clearEventNewCircleAvatar").hidden = true;
+  const previewId = isCircle ? "circleAvatarPreview" : "eventNewCircleAvatarPreview";
+  const current = $(previewId);
+  const preview = document.createElement("span");
+  preview.id = previewId;
+  preview.className = "circle-avatar-preview";
+  preview.textContent = $(isCircle ? "circleName" : "eventNewCircleName").value.trim().slice(0, 1) || "?";
+  current.replaceWith(preview);
+}
+
+function setupAvatarInput(key) {
+  const isCircle = key === "circle";
+  const inputId = isCircle ? "circleAvatarInput" : "eventNewCircleAvatarInput";
+  const nameId = isCircle ? "circleName" : "eventNewCircleName";
+  const clearId = isCircle ? "clearCircleAvatar" : "clearEventNewCircleAvatar";
+  $(nameId).addEventListener("input", () => updateAvatarPreview(key));
+  $(inputId).addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const state = avatarStates[key];
+    const requestId = ++state.requestId;
+    state.data = "";
+    state.processing = true;
+    state.failed = false;
+    $(clearId).hidden = false;
+    updateAvatarPreview(key);
+    try {
+      state.data = await compressAvatarImage(file);
+    } catch (error) {
+      if (requestId !== state.requestId) return;
+      console.error(error);
+      state.failed = true;
+      notify("画像を読み込めませんでした。別の画像を選ぶか、消去してください");
+    } finally {
+      if (requestId === state.requestId) {
+        state.processing = false;
+        updateAvatarPreview(key);
+      }
+    }
+  });
+  $(clearId).addEventListener("click", () => {
+    resetAvatar(key);
+  });
 }
 
 function updateNewProductFields() {
@@ -201,10 +299,24 @@ function attachForm(id, handler) {
     event.preventDefault();
     if (!requireLogin()) return;
     const button = event.submitter || $(id).querySelector('button[type="submit"]');
+    const avatarKey = id === "circleForm" ? "circle" : id === "eventCircleForm" && selectedEventCircle === "__new" ? "eventCircle" : "";
+    if (avatarKey && avatarStates[avatarKey].processing) {
+      notify("画像を処理中です。完了してから登録してください");
+      return;
+    }
+    if (avatarKey && avatarStates[avatarKey].failed) {
+      notify("画像を読み込めませんでした。別の画像を選ぶか、消去してください");
+      return;
+    }
+    if (id === "eventCircleForm" && !editingCircle && !selectedEventCircle) {
+      $("eventCircleSelectionError").hidden = false;
+      return;
+    }
     button.disabled = true;
     try {
       await handler();
       $(id).reset();
+      if (avatarKey) resetAvatar(avatarKey);
       modal($(id).closest(".modal-backdrop").id, false);
       notify("保存しました");
     } catch (error) {
@@ -220,7 +332,8 @@ attachForm("eventForm", () => store.create("events", {
   name: required("eventName", "イベント名"), address: $("eventLocation").value.trim()
 }));
 attachForm("circleForm", () => store.create("circles", {
-  name: required("circleName", "サークル名"), author: $("circleAuthor").value.trim(), xUrl: xUrl("circleX")
+  name: required("circleName", "サークル名"), author: $("circleAuthor").value.trim(),
+  avatar: avatarStates.circle.data, xUrl: xUrl("circleX")
 }));
 attachForm("productForm", () => store.create("products", {
   circleId: required("productCircle", "サークル"), name: required("productName", "商品名"),
@@ -229,10 +342,13 @@ attachForm("productForm", () => store.create("products", {
 attachForm("eventCircleForm", () => {
   const locations = parseLocations($("eventCircleLocations").value);
   if (editingCircle) return store.setEventCircleLocations(editingCircle, locations);
-  const circleId = required("eventCircleSelect", "サークル");
+  const circleId = selectedEventCircle;
+  if (!circleId) throw new Error("サークルを選択してください");
   const newCircle = circleId === "__new" ? {
-    name: required("eventNewCircleName", "サークル名"), author: $("eventNewCircleAuthor").value.trim(), xUrl: xUrl("eventNewCircleX")
+    name: required("eventNewCircleName", "サークル名"), author: $("eventNewCircleAuthor").value.trim(),
+    xUrl: xUrl("eventNewCircleX"), avatar: avatarStates.eventCircle.data
   } : null;
+  $("eventCircleSelectionError").hidden = true;
   return store.createEventCircle(activeEvent, circleId, locations, newCircle);
 });
 attachForm("planForm", () => {
@@ -254,6 +370,13 @@ attachForm("planForm", () => {
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (!button) return;
+  if (button.dataset.selectCircle) {
+    if (editingCircle) return;
+    selectedEventCircle = button.dataset.selectCircle;
+    renderEventCircleChoices();
+    updateNewCircleFields();
+    return;
+  }
   if (button.dataset.close) { modal(button.dataset.close, false); return; }
   if (button.dataset.tab) {
     activeTab = button.dataset.tab;
@@ -266,6 +389,10 @@ document.addEventListener("click", async (event) => {
   if (button.id === "budgetButton") { modal("budgetModal"); return; }
   if (button.dataset.open) {
     if (!requireLogin()) return;
+    if (button.dataset.open === "circleModal") {
+      $("circleForm").reset();
+      resetAvatar("circle");
+    }
     if (button.dataset.open === "productModal") {
       $("productCircle").innerHTML = option("", "選択してください") + options(data.circles, (item) => item.name);
     }
@@ -277,10 +404,14 @@ document.addEventListener("click", async (event) => {
     editingCircle = button.dataset.editLocations || "";
     const entry = data.eventCircles.find((item) => item.id === editingCircle);
     $("eventCircleTitle").textContent = editingCircle ? "配置を編集" : "イベントにサークルを追加";
-    $("eventCircleSelect").disabled = Boolean(editingCircle);
-    $("eventCircleSelect").innerHTML = option("", "選択してください") + options(data.circles, (item) => item.name) + option("__new", "＋ 新規サークル");
-    $("eventCircleSelect").value = entry?.circleId || "";
+    selectedEventCircle = entry?.circleId || "";
+    $("eventCircleSelectionError").hidden = true;
+    $("eventCircleChoices").classList.toggle("editing", Boolean(editingCircle));
+    renderEventCircleChoices();
+    if (editingCircle) $("eventCircleChoices").querySelectorAll("button").forEach((choice) => { choice.disabled = true; });
+    $("eventCircleForm").reset();
     $("eventCircleLocations").value = (entry?.locations || []).join("\n");
+    if (!editingCircle) resetAvatar("eventCircle");
     updateNewCircleFields();
     modal("eventCircleModal");
     return;
@@ -319,9 +450,10 @@ document.addEventListener("click", async (event) => {
 document.querySelectorAll(".modal-backdrop").forEach((backdrop) => backdrop.addEventListener("click", (event) => {
   if (event.target === backdrop) modal(backdrop.id, false);
 }));
-$("eventCircleSelect").addEventListener("change", updateNewCircleFields);
 $("planProduct").addEventListener("change", updateNewProductFields);
 $("planNewName").addEventListener("input", updatePurchaseWarning);
+setupAvatarInput("circle");
+setupAvatarInput("eventCircle");
 
 function connectPlans() {
   const next = isSignedIn() && store ? session.userName : "";
@@ -367,7 +499,7 @@ async function initialize() {
     showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
   }
   try {
-    store = await import("./store.mjs?v=0.1.0");
+    store = await import("./store.mjs?v=0.1.1");
     storeReady = true;
     connectPlans();
     for (const type of types) {

@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="ja" data-app-id="comike" data-app-version="v0.1.0">
+<html lang="ja" data-app-id="comike" data-app-version="v0.1.1">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#1c1917" />
   <title>コミケ帳</title>
   <link rel="stylesheet" href="/home/style.css?v=6" />
-  <link rel="stylesheet" href="./style.css?v=0.1.0" />
+  <link rel="stylesheet" href="./style.css?v=0.1.1" />
 </head>
 <body>
   <header class="shell-header">
-    <div class="brand-area"><a class="home-brand" href="/home/" title="HOMEへ戻る"><span class="brand-mark">本</span><span>コミケ帳</span></a><span class="home-version">v0.1.0（開発中）</span></div>
+    <div class="brand-area"><a class="home-brand" href="/home/" title="HOMEへ戻る"><span class="brand-mark">本</span><span>コミケ帳</span></a><span class="home-version">v0.1.1（開発中）</span></div>
     <div class="header-actions">
       <button type="button" class="report-button" id="openBugReportsBtn" disabled title="ログインすると利用できます">Report</button>
       <button type="button" class="user-pill-btn" id="openAccountBtn" aria-label="アカウント切り替え・登録"><span class="user-avatar-sm">ゲ</span></button>
@@ -60,6 +60,7 @@
     <form id="circleForm">
       <div class="field"><label for="circleName">サークル名 *</label><input id="circleName" required maxlength="120" /></div>
       <div class="field"><label for="circleAuthor">作者名</label><input id="circleAuthor" maxlength="120" /></div>
+      <div class="field"><label for="circleAvatarInput">サークル画像（任意・自動縮小）</label><div class="circle-avatar-row"><div class="circle-avatar-preview" id="circleAvatarPreview">?</div><div><input id="circleAvatarInput" type="file" accept="image/*" /><button class="btn-ghost" type="button" id="clearCircleAvatar" hidden>画像を消去</button></div></div></div>
       <div class="field"><label for="circleX">XのURL</label><input id="circleX" type="url" maxlength="500" placeholder="https://x.com/..." /></div>
       <div class="modal-foot"><button class="btn-secondary" type="button" data-close="circleModal">閉じる</button><button class="btn-primary" type="submit">登録</button></div>
     </form>
@@ -77,10 +78,11 @@
   <div class="modal-backdrop" id="eventCircleModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="eventCircleTitle">
     <div class="modal-head"><h2 class="modal-title" id="eventCircleTitle">イベントにサークルを追加</h2><button class="btn-ghost" type="button" data-close="eventCircleModal">✕</button></div>
     <form id="eventCircleForm">
-      <div class="field"><label for="eventCircleSelect">サークル *</label><select id="eventCircleSelect" required></select></div>
+      <div class="field"><span class="field-label">サークルを選択 *</span><div id="eventCircleChoices" class="circle-choice-list" role="group" aria-label="サークルを選択"></div><p id="eventCircleSelectionError" class="field-error" hidden>サークルを選択してください</p></div>
       <div id="newCircleFields" hidden>
         <div class="field"><label for="eventNewCircleName">サークル名 *</label><input id="eventNewCircleName" maxlength="120" /></div>
         <div class="field"><label for="eventNewCircleAuthor">作者名</label><input id="eventNewCircleAuthor" maxlength="120" /></div>
+        <div class="field"><label for="eventNewCircleAvatarInput">サークル画像（任意・自動縮小）</label><div class="circle-avatar-row"><div class="circle-avatar-preview" id="eventNewCircleAvatarPreview">?</div><div><input id="eventNewCircleAvatarInput" type="file" accept="image/*" /><button class="btn-ghost" type="button" id="clearEventNewCircleAvatar" hidden>画像を消去</button></div></div></div>
         <div class="field"><label for="eventNewCircleX">XのURL</label><input id="eventNewCircleX" type="url" maxlength="500" placeholder="https://x.com/..." /></div>
       </div>
       <div class="field"><label for="eventCircleLocations">参加日・配置（1行に1つ、複数可）</label><textarea id="eventCircleLocations" maxlength="2000" placeholder="1日目 東A-10b&#10;2日目 西B-20a"></textarea></div>
@@ -107,6 +109,6 @@
     <div id="budgetDetail"></div>
     <div class="modal-foot"><button class="btn-secondary" type="button" data-close="budgetModal">閉じる</button></div>
   </div></div>
-  <script type="module" src="./app.mjs?v=0.1.0"></script>
+  <script type="module" src="./app.mjs?v=0.1.1"></script>
 </body>
 </html>
