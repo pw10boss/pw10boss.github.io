@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBudget, editionLabel, formatDayLocations, locationsForDay, parseEdition, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+import { calculateBudget, compareNewFirst, editionLabel, formatDayLocations, locationsForDay, parseEdition, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
 
 test("sums exact change per circle, not after combining the totals", () => {
   const result = calculateBudget([
@@ -42,6 +42,16 @@ test("product edition accepts new, existing and unspecified, including legacy pr
   assert.equal(editionLabel(parseEdition("")), "");
   assert.equal(editionLabel(undefined), "");
   assert.throws(() => parseEdition("invalid"), /新刊・既刊/);
+});
+
+test("new releases appear first without reordering other products", () => {
+  const products = [
+    { id: "existing", edition: "existing" }, { id: "unknown" },
+    { id: "new1", edition: "new" }, { id: "new2", edition: "new" }
+  ];
+  assert.deepEqual([...products].sort(compareNewFirst).map((product) => product.id),
+    ["new1", "new2", "existing", "unknown"]);
+  assert.equal(compareNewFirst(undefined, products[2]), 1);
 });
 
 test("multi-day participation validates and filters days without confusing day 1 and day 10", () => {

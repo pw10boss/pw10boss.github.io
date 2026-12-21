@@ -23,6 +23,10 @@ export function editionLabel(value) {
   return "";
 }
 
+export function compareNewFirst(first, second) {
+  return Number(second?.edition === "new") - Number(first?.edition === "new");
+}
+
 export function parseLocations(text) {
   return [...new Set(String(text).split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
 }

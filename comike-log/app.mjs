@@ -1,4 +1,4 @@
-import { calculateBudget, editionLabel, escapeHtml as esc, formatDayLocations, locationsForDay, parseEdition, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.12";
+import { calculateBudget, compareNewFirst, editionLabel, escapeHtml as esc, formatDayLocations, locationsForDay, parseEdition, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.13";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 
 const $ = (id) => document.getElementById(id);
@@ -76,6 +76,11 @@ function productById(id) {
   return data.products.find((product) => product.id === id);
 }
 
+function editionBadge(product) {
+  const label = editionLabel(product?.edition);
+  return label ? `<span class="edition-badge edition-${product.edition === "new" ? "new" : "existing"}">${label}</span> ` : "";
+}
+
 function eventName(id) {
   return data.events.find((event) => event.id === id)?.name || "不明なイベント";
 }
@@ -142,7 +147,7 @@ function render() {
     </article>`).join("")
     : '<p class="muted">イベントはまだ登録されていません。</p>';
   const activeCircles = data.circles.filter((circle) => !circle.deletedAt);
-  const activeProducts = data.products.filter((product) => !product.deletedAt);
+  const activeProducts = data.products.filter((product) => !product.deletedAt).sort(compareNewFirst);
   $("circlesList").innerHTML = activeCircles.length ? activeCircles.map((circle) => `
     <article class="card"><div class="circle-card-head">${circleAvatarHtml(circle, "circle-avatar-image")}<div class="circle-card-details"><h2>${esc(circle.name)}</h2><p class="muted">${authorHtml(circle)}</p></div></div>
       ${canManage(circle) ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-circle="${esc(circle.id)}">編集</button>
@@ -150,7 +155,7 @@ function render() {
     </article>`).join("")
     : '<p class="muted">サークルはまだ登録されていません。</p>';
   $("productsList").innerHTML = activeProducts.length ? activeProducts.map((product) => `
-    <article class="card"><h2>${esc(product.name)}</h2><p>${esc(circleName(product.circleId))} · ${esc(product.type)}${editionLabel(product.edition) ? ` · ${editionLabel(product.edition)}` : ""} · ${yen(product.price)}</p>
+    <article class="card"><h2>${editionBadge(product)}${esc(product.name)}</h2><p>${esc(circleName(product.circleId))} · ${esc(product.type)} · ${yen(product.price)}</p>
     ${historyText(product.id) ? `<p class="warning">${esc(historyText(product.id))}</p>` : ""}
     ${canManage(product) ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-product="${esc(product.id)}">編集</button>
     ${(isAdmin() || product.createdBy === session.userName) ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-product="${esc(product.id)}">削除</button>` : ""}</div>` : ""}
@@ -189,7 +194,8 @@ function render() {
     : eventCircles;
   $("eventCirclesList").innerHTML = visibleCircles.length ? visibleCircles.map((entry) => {
     const circle = data.circles.find((item) => item.id === entry.circleId);
-    const circlePlans = plans.filter((item) => item.eventCircleId === entry.id);
+    const circlePlans = plans.filter((item) => item.eventCircleId === entry.id)
+      .sort((first, second) => compareNewFirst(productById(first.productId), productById(second.productId)));
     return `<article class="card event-circle-card">
       ${isSignedIn() && (isAdmin() || entry.createdBy === session.userName) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event-circle="${esc(entry.id)}" aria-label="イベントから削除" title="イベントから削除">${removeIcon}</button>` : ""}
       <div class="circle-card-head">${circleAvatarHtml(circle)}<div class="circle-card-details"><h2>${esc(circle?.name || "不明なサークル")}</h2><p class="muted">${authorHtml(circle)}</p></div></div>
@@ -199,7 +205,7 @@ function render() {
       ${!isSignedIn() ? '<p class="muted">ログインすると購入予定を利用できます。</p>' : !plansReady ? '<p class="muted">購入予定を読み込み中です...</p>' : circlePlans.length ? circlePlans.map((plan) => {
         const product = productById(plan.productId);
         const status = plan.status === "bought" ? "購入済み" : plan.status === "soldout" ? "完売" : "未購入";
-        return `<div class="plan"><div class="plan-title"><strong>${esc(product?.name || "不明な商品")}${editionLabel(product?.edition) ? ` · ${editionLabel(product.edition)}` : ""} · ${yen(plan.price)}</strong><span class="badge ${esc(plan.status)}">${status}</span></div>
+        return `<div class="plan"><div class="plan-title"><strong>${editionBadge(product)}${esc(product?.name || "不明な商品")} · ${yen(plan.price)}</strong><span class="badge ${esc(plan.status)}">${status}</span></div>
           <div class="card-actions"><button class="btn-secondary requires-login plan-bought" type="button" data-plan-status="${esc(plan.id)}" data-status="${plan.status === "bought" ? "planned" : "bought"}" aria-pressed="${plan.status === "bought"}" ${plan.status === "bought" ? 'title="押すと購入済みを取り消します"' : ""}>購入済み</button>
           ${plan.status !== "bought" ? `<button class="btn-secondary requires-login plan-soldout" type="button" data-plan-status="${esc(plan.id)}" data-status="${plan.status === "soldout" ? "planned" : "soldout"}" aria-pressed="${plan.status === "soldout"}" ${plan.status === "soldout" ? 'title="押すと完売を取り消します"' : ""}>完売</button>` : ""}
           ${plan.status === "planned" ? `<button class="btn-ghost requires-login" type="button" data-remove-plan="${esc(plan.id)}">予定から外す</button>` : ""}</div></div>`;
@@ -649,8 +655,8 @@ document.addEventListener("click", async (event) => {
     const entry = data.eventCircles.find((item) => item.id === planCircle);
     if (!entry) return;
     $("planProduct").innerHTML = option("", "選択してください") +
-      options(data.products.filter((item) => item.circleId === entry.circleId && !item.deletedAt), (item) =>
-        `${item.name}${editionLabel(item.edition) ? ` · ${editionLabel(item.edition)}` : ""} (${yen(item.price)})`) +
+      options(data.products.filter((item) => item.circleId === entry.circleId && !item.deletedAt).sort(compareNewFirst), (item) =>
+        `${editionLabel(item.edition) ? `【${editionLabel(item.edition)}】` : ""}${item.name} (${yen(item.price)})`) +
       option("__new", "＋ 新規商品");
     updateNewProductFields();
     modal("planModal");
