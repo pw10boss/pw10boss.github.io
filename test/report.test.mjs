@@ -51,7 +51,7 @@ function setup(appId) {
   };
 }
 
-for (const appId of ["home", "ramen"]) {
+for (const appId of ["home", "ramen", "comike"]) {
   test(`${appId} reports require login and record the current app and version`, async () => {
     const app = setup(appId);
     app.element("bugReportTitle").value = "  title ";

@@ -3,7 +3,7 @@ const statuses = [
   { value: "in_progress", label: "対応中" },
   { value: "resolved", label: "解決済み" }
 ];
-const appNames = { home: "HOME", ramen: "ラーメン帳" };
+const appNames = { home: "HOME", ramen: "ラーメン帳", comike: "コミケ帳" };
 const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 
@@ -23,7 +23,7 @@ export function initReport({ appId, appVersion, getUser, isGuest, isAdmin, creat
   function render() {
     const filter = $("bugReportAppFilter");
     const selected = filter.value;
-    const ids = [...new Set(["home", "ramen", ...reports.map(reportApp)])];
+    const ids = [...new Set(["home", "ramen", "comike", ...reports.map(reportApp)])];
     filter.innerHTML = '<option value="">すべてのアプリ</option>' +
       ids.map((id) => `<option value="${escape(id)}">${escape(appNames[id] || id)}</option>`).join("");
     filter.value = ids.includes(selected) ? selected : "";

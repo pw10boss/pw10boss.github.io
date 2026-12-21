@@ -1,0 +1,392 @@
+import { calculateBudget, escapeHtml as esc, parseLocations, parsePrice, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.0";
+
+const $ = (id) => document.getElementById(id);
+const data = { events: [], circles: [], products: [], eventCircles: [], plans: [] };
+let store;
+let session = { userName: "ゲスト", ready: false };
+let activeEvent = "";
+let activeTab = "events";
+let planCircle = "";
+let editingCircle = "";
+let unsubscribePlans;
+let plansUser = "";
+let plansReady = false;
+let storeReady = false;
+const loaded = new Set();
+const failures = new Map();
+const types = ["events", "circles", "products", "eventCircles"];
+
+function isSignedIn() {
+  return session.ready && session.userName !== "ゲスト";
+}
+
+function notify(message) {
+  const toast = $("toast");
+  if (!toast) { $("appError").textContent = message; return; }
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(notify.timer);
+  notify.timer = setTimeout(() => toast.classList.remove("show"), 2800);
+}
+
+function showError(key, message, error) {
+  if (error) console.error(error);
+  failures.set(key, message);
+  $("appError").textContent = [...failures.values()].join(" ");
+}
+
+function clearError(key) {
+  failures.delete(key);
+  $("appError").textContent = [...failures.values()].join(" ");
+}
+
+function modal(id, open = true) {
+  $(id).classList.toggle("open", open);
+}
+
+function circleName(id) {
+  return data.circles.find((circle) => circle.id === id)?.name || "不明なサークル";
+}
+
+function productById(id) {
+  return data.products.find((product) => product.id === id);
+}
+
+function eventName(id) {
+  return data.events.find((event) => event.id === id)?.name || "不明なイベント";
+}
+
+function ownPlans() {
+  return isSignedIn() && plansReady ? data.plans : [];
+}
+
+function xLink(value) {
+  const url = safeExternalUrl(value);
+  return url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">X ↗</a>` : "";
+}
+
+function addressLink(value) {
+  return value ? `<a href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(value)}" target="_blank" rel="noopener noreferrer">${esc(value)} ↗</a>` : "住所未登録";
+}
+
+function historyText(productId) {
+  const history = ownPlans().filter((plan) => plan.productId === productId && ["bought", "soldout"].includes(plan.status));
+  if (!history.length) return "";
+  return history.map((plan) => `${plan.status === "bought" ? "購入済み" : "完売"}: ${eventName(plan.eventId)}`).join(" / ");
+}
+
+function setDisabled() {
+  const disabled = !isSignedIn() || !storeReady || loaded.size !== types.length;
+  document.querySelectorAll(".requires-login").forEach((button) => { button.disabled = disabled; });
+  $("syncStatus").textContent = failures.size ? "同期エラー" : loaded.size < types.length
+    ? "データを読み込み中です..." : isSignedIn() && !plansReady ? "購入予定を読み込み中です..." : "Firestore同期済み";
+}
+
+function render() {
+  setDisabled();
+  for (const [tab, id] of [["events", "eventsView"], ["circles", "circlesView"], ["products", "productsView"]]) {
+    $(id).hidden = activeTab !== tab || Boolean(activeEvent);
+  }
+  $("eventView").hidden = !activeEvent;
+  document.querySelectorAll("[data-tab]").forEach((button) => button.classList.toggle("active", button.dataset.tab === activeTab));
+  const showBudget = Boolean(activeEvent) && isSignedIn() && plansReady;
+  $("budgetBar").hidden = !showBudget;
+  document.body.classList.toggle("event-open", showBudget);
+
+  $("eventsList").innerHTML = data.events.length ? data.events.map((event) => `
+    <article class="card"><h2>${esc(event.name)}</h2><p>${addressLink(event.address)}</p>
+    <div class="card-actions"><button type="button" class="btn-secondary" data-event="${esc(event.id)}">イベントを開く</button></div></article>`).join("")
+    : '<p class="muted">イベントはまだ登録されていません。</p>';
+  $("circlesList").innerHTML = data.circles.length ? data.circles.map((circle) => `
+    <article class="card"><h2>${esc(circle.name)}</h2><p>作者: ${esc(circle.author || "未登録")}</p>${xLink(circle.xUrl)}</article>`).join("")
+    : '<p class="muted">サークルはまだ登録されていません。</p>';
+  $("productsList").innerHTML = data.products.length ? data.products.map((product) => `
+    <article class="card"><h2>${esc(product.name)}</h2><p>${esc(circleName(product.circleId))} · ${esc(product.type)} · ${yen(product.price)}</p>
+    ${historyText(product.id) ? `<p class="warning">${esc(historyText(product.id))}</p>` : ""}</article>`).join("")
+    : '<p class="muted">商品はまだ登録されていません。</p>';
+  if (!activeEvent) return;
+  const event = data.events.find((item) => item.id === activeEvent);
+  if (!event) {
+    $("eventTitle").textContent = "イベントを読み込み中...";
+    $("eventCirclesList").innerHTML = "";
+    return;
+  }
+  $("eventTitle").textContent = event.name;
+  $("eventAddress").innerHTML = addressLink(event.address);
+  const eventCircles = data.eventCircles.filter((item) => item.eventId === activeEvent);
+  const plans = ownPlans().filter((item) => item.eventId === activeEvent);
+  const budget = calculateBudget(plans);
+  $("remainingAmount").textContent = yen(budget.remaining);
+  $("totalAmount").textContent = yen(budget.total);
+  $("budgetDetail").innerHTML = `<p>予定合計: <strong>${yen(budget.total)}</strong> / 残り: <strong>${yen(budget.remaining)}</strong></p>` +
+    DENOMINATIONS.filter((value) => budget.denominations[value]).map((value) =>
+      `<div class="money-row"><span>${yen(value)}</span><strong>${budget.denominations[value]} 枚</strong></div>`).join("") +
+    (budget.total === 0 ? '<p class="muted">用意する金額はありません。</p>' : "");
+  $("eventCirclesList").innerHTML = eventCircles.length ? eventCircles.map((entry) => {
+    const circle = data.circles.find((item) => item.id === entry.circleId);
+    const circlePlans = plans.filter((item) => item.eventCircleId === entry.id);
+    return `<article class="card">
+      <h2>${esc(circle?.name || "不明なサークル")}</h2><p class="muted">作者: ${esc(circle?.author || "未登録")} ${xLink(circle?.xUrl)}</p>
+      <div>${(entry.locations || []).map((location) => `<span class="tag">${esc(location)}</span>`).join("") || '<span class="muted">配置未登録</span>'}</div>
+      <div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-locations="${esc(entry.id)}">配置を編集</button>
+      <button type="button" class="btn-primary requires-login" data-add-plan="${esc(entry.id)}">＋ 買いたい商品</button></div>
+      ${!isSignedIn() ? '<p class="muted">ログインすると購入予定を利用できます。</p>' : !plansReady ? '<p class="muted">購入予定を読み込み中です...</p>' : circlePlans.length ? circlePlans.map((plan) => {
+        const product = productById(plan.productId);
+        const status = plan.status === "bought" ? "購入済み" : plan.status === "soldout" ? "完売" : "未購入";
+        return `<div class="plan"><div class="plan-title"><strong>${esc(product?.name || "不明な商品")} · ${yen(plan.price)}</strong><span class="badge ${esc(plan.status)}">${status}</span></div>
+          <div class="card-actions"><button class="btn-secondary requires-login" type="button" data-plan-status="${esc(plan.id)}" data-status="${plan.status === "bought" ? "planned" : "bought"}">${plan.status === "bought" ? "購入を取り消す" : "買った"}</button>
+          ${plan.status !== "bought" ? `<button class="btn-secondary requires-login" type="button" data-plan-status="${esc(plan.id)}" data-status="${plan.status === "soldout" ? "planned" : "soldout"}">${plan.status === "soldout" ? "完売を取り消す" : "完売"}</button>` : ""}
+          ${plan.status === "planned" ? `<button class="btn-ghost requires-login" type="button" data-remove-plan="${esc(plan.id)}">予定から外す</button>` : ""}</div></div>`;
+      }).join("") : '<p class="muted">購入予定はありません。</p>'}
+    </article>`;
+  }).join("") : '<p class="muted">サークルはまだ追加されていません。</p>';
+  setDisabled();
+}
+
+function option(value, label) { return `<option value="${esc(value)}">${esc(label)}</option>`; }
+function options(items, label) { return items.map((item) => option(item.id, label(item))).join(""); }
+
+function updateNewCircleFields() {
+  const isNew = $("eventCircleSelect").value === "__new";
+  $("newCircleFields").hidden = !isNew;
+  $("eventNewCircleName").required = isNew;
+}
+
+function updateNewProductFields() {
+  const isNew = $("planProduct").value === "__new";
+  const product = productById($("planProduct").value);
+  $("newProductFields").hidden = !isNew;
+  $("planNewName").required = isNew;
+  $("planNewPrice").required = isNew;
+  $("existingProductPrice").hidden = !product;
+  $("planExistingPrice").required = Boolean(product);
+  $("planExistingPrice").value = product ? String(product.price) : "";
+  updatePurchaseWarning();
+}
+
+function updatePurchaseWarning() {
+  const isNew = $("planProduct").value === "__new";
+  if (!isNew) {
+    $("purchaseWarning").textContent = historyText($("planProduct").value);
+    return;
+  }
+  const entry = data.eventCircles.find((item) => item.id === planCircle);
+  const name = $("planNewName").value.trim().toLowerCase();
+  const match = name && data.products.find((item) => item.circleId === entry?.circleId && item.name.trim().toLowerCase() === name);
+  $("purchaseWarning").textContent = match
+    ? `同名の商品が登録されています。${historyText(match.id)}` : "";
+}
+
+function requireLogin() {
+  if (isSignedIn() && storeReady && loaded.size === types.length) return true;
+  notify("ログインとデータの読み込みが必要です");
+  return false;
+}
+
+function xUrl(id) {
+  const raw = $(id).value.trim();
+  const url = safeExternalUrl(raw);
+  if (raw && !url) throw new Error("URLはhttpまたはhttpsで入力してください");
+  return url;
+}
+
+function required(id, label) {
+  const value = $(id).value.trim();
+  if (!value) throw new Error(`${label}を入力してください`);
+  return value;
+}
+
+function attachForm(id, handler) {
+  $(id).addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!requireLogin()) return;
+    const button = event.submitter || $(id).querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      await handler();
+      $(id).reset();
+      modal($(id).closest(".modal-backdrop").id, false);
+      notify("保存しました");
+    } catch (error) {
+      console.error(error);
+      notify(error.message || "保存に失敗しました。通信状況を確認してください");
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+attachForm("eventForm", () => store.create("events", {
+  name: required("eventName", "イベント名"), address: $("eventLocation").value.trim()
+}));
+attachForm("circleForm", () => store.create("circles", {
+  name: required("circleName", "サークル名"), author: $("circleAuthor").value.trim(), xUrl: xUrl("circleX")
+}));
+attachForm("productForm", () => store.create("products", {
+  circleId: required("productCircle", "サークル"), name: required("productName", "商品名"),
+  type: $("productType").value, price: parsePrice($("productPrice").value)
+}));
+attachForm("eventCircleForm", () => {
+  const locations = parseLocations($("eventCircleLocations").value);
+  if (editingCircle) return store.setEventCircleLocations(editingCircle, locations);
+  const circleId = required("eventCircleSelect", "サークル");
+  const newCircle = circleId === "__new" ? {
+    name: required("eventNewCircleName", "サークル名"), author: $("eventNewCircleAuthor").value.trim(), xUrl: xUrl("eventNewCircleX")
+  } : null;
+  return store.createEventCircle(activeEvent, circleId, locations, newCircle);
+});
+attachForm("planForm", () => {
+  if (!plansReady) throw new Error("購入予定を読み込み中です");
+  const entry = data.eventCircles.find((item) => item.id === planCircle && item.eventId === activeEvent);
+  if (!entry) throw new Error("サークルが見つかりません。画面を再読み込みしてください");
+  const productId = required("planProduct", "商品");
+  const newProduct = productId === "__new" ? {
+    name: required("planNewName", "商品名"), type: $("planNewType").value, price: parsePrice($("planNewPrice").value)
+  } : null;
+  const product = newProduct || data.products.find((item) => item.id === productId && item.circleId === entry.circleId);
+  if (!product) throw new Error("商品が見つかりません");
+  return store.createPlan({
+    eventId: activeEvent, eventCircleId: entry.id, circleId: entry.circleId, productId,
+    userName: session.userName, price: newProduct ? newProduct.price : parsePrice($("planExistingPrice").value), newProduct
+  });
+});
+
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  if (button.dataset.close) { modal(button.dataset.close, false); return; }
+  if (button.dataset.tab) {
+    activeTab = button.dataset.tab;
+    activeEvent = "";
+    render();
+    return;
+  }
+  if (button.id === "backEvents") { activeEvent = ""; render(); return; }
+  if (button.dataset.event) { activeEvent = button.dataset.event; activeTab = "events"; render(); return; }
+  if (button.id === "budgetButton") { modal("budgetModal"); return; }
+  if (button.dataset.open) {
+    if (!requireLogin()) return;
+    if (button.dataset.open === "productModal") {
+      $("productCircle").innerHTML = option("", "選択してください") + options(data.circles, (item) => item.name);
+    }
+    modal(button.dataset.open);
+    return;
+  }
+  if (button.id === "addEventCircle" || button.dataset.editLocations) {
+    if (!requireLogin()) return;
+    editingCircle = button.dataset.editLocations || "";
+    const entry = data.eventCircles.find((item) => item.id === editingCircle);
+    $("eventCircleTitle").textContent = editingCircle ? "配置を編集" : "イベントにサークルを追加";
+    $("eventCircleSelect").disabled = Boolean(editingCircle);
+    $("eventCircleSelect").innerHTML = option("", "選択してください") + options(data.circles, (item) => item.name) + option("__new", "＋ 新規サークル");
+    $("eventCircleSelect").value = entry?.circleId || "";
+    $("eventCircleLocations").value = (entry?.locations || []).join("\n");
+    updateNewCircleFields();
+    modal("eventCircleModal");
+    return;
+  }
+  if (button.dataset.addPlan) {
+    if (!requireLogin() || !plansReady) { notify("購入予定を読み込み中です"); return; }
+    planCircle = button.dataset.addPlan;
+    const entry = data.eventCircles.find((item) => item.id === planCircle);
+    if (!entry) return;
+    $("planProduct").innerHTML = option("", "選択してください") +
+      options(data.products.filter((item) => item.circleId === entry.circleId), (item) => `${item.name} (${yen(item.price)})`) +
+      option("__new", "＋ 新規商品");
+    updateNewProductFields();
+    modal("planModal");
+    return;
+  }
+  if (button.dataset.planStatus) {
+    if (!requireLogin() || !plansReady) return;
+    const plan = ownPlans().find((item) => item.id === button.dataset.planStatus && item.eventId === activeEvent);
+    if (!plan || !["planned", "bought", "soldout"].includes(button.dataset.status)) return;
+    button.disabled = true;
+    try { await store.setPlanStatus(plan.id, button.dataset.status); }
+    catch (error) { console.error(error); notify("更新できませんでした。通信状況を確認してください"); }
+    finally { button.disabled = false; }
+  }
+  if (button.dataset.removePlan) {
+    if (!requireLogin() || !plansReady) return;
+    const plan = ownPlans().find((item) => item.id === button.dataset.removePlan && item.eventId === activeEvent && item.status === "planned");
+    if (!plan || !confirm("この商品を購入予定から外しますか？")) return;
+    button.disabled = true;
+    try { await store.removePlan(plan.id, session.userName); }
+    catch (error) { console.error(error); notify(error.message || "削除できませんでした。通信状況を確認してください"); }
+    finally { button.disabled = false; }
+  }
+});
+document.querySelectorAll(".modal-backdrop").forEach((backdrop) => backdrop.addEventListener("click", (event) => {
+  if (event.target === backdrop) modal(backdrop.id, false);
+}));
+$("eventCircleSelect").addEventListener("change", updateNewCircleFields);
+$("planProduct").addEventListener("change", updateNewProductFields);
+$("planNewName").addEventListener("input", updatePurchaseWarning);
+
+function connectPlans() {
+  const next = isSignedIn() && store ? session.userName : "";
+  if (next === plansUser) return;
+  unsubscribePlans?.();
+  plansUser = next;
+  data.plans = [];
+  plansReady = false;
+  clearError("plans");
+  if (!next) return;
+  unsubscribePlans = store.subscribePlans(next, (plans) => {
+    if (plansUser !== next) return;
+    data.plans = plans;
+    plansReady = true;
+    clearError("plans");
+    render();
+  }, (error) => {
+    if (plansUser !== next) return;
+    plansReady = false;
+    showError("plans", "購入予定を取得できませんでした。", error);
+    render();
+  });
+}
+
+window.addEventListener("account-session-changed", (event) => {
+  session = event.detail;
+  connectPlans();
+  render();
+});
+
+async function initialize() {
+  try {
+    const response = await fetch("/home/");
+    if (!response.ok) throw new Error(`Account UI HTTP ${response.status}`);
+    const parsed = new DOMParser().parseFromString(await response.text(), "text/html");
+    for (const id of ["bugReportsModal", "accountDialog", "toast"]) {
+      const element = parsed.getElementById(id);
+      if (!element) throw new Error(`Missing shared UI: ${id}`);
+      document.body.append(document.importNode(element, true));
+    }
+    await import("/home/account.js?v=6");
+  } catch (error) {
+    showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
+  }
+  try {
+    store = await import("./store.mjs?v=0.1.0");
+    storeReady = true;
+    connectPlans();
+    for (const type of types) {
+      store.subscribe(type, (items) => {
+        data[type] = items;
+        loaded.add(type);
+        clearError(type);
+        render();
+      }, (error) => {
+        loaded.delete(type);
+        showError(type, "データを取得できませんでした。再読み込みしてください。", error);
+        render();
+      });
+    }
+  } catch (error) {
+    showError("store", "データ機能を読み込めませんでした。再読み込みしてください。", error);
+  }
+  render();
+}
+
+render();
+initialize();

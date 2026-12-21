@@ -146,6 +146,9 @@ function renderAccount() {
   if (!admin) resetAdminPanel();
   renderUsers();
   $("registerBtn").disabled = !usersReady || registerPending || avatarProcessing || avatarFailed;
+  window.dispatchEvent(new CustomEvent("account-session-changed", {
+    detail: { userName: state.activeUserName, ready: usersReady }
+  }));
 }
 
 $("openAccountBtn").addEventListener("click", () => {
@@ -293,12 +296,13 @@ async function initializeAccounts() {
   try {
     const [stateModule, firebaseModule, reportModule] = await Promise.all([
       import("./account-state.mjs?v=0.3.0"),
-      import("./firebase.mjs?v=0.3.1"),
-      import("../shared/report.mjs?v=0.3.0")
+      import("./firebase.mjs?v=0.3.2"),
+      import("../shared/report.mjs?v=0.4.0")
     ]);
     account = { ...stateModule, ...firebaseModule };
     report = reportModule.initReport({
-      appId: "home", appVersion: "v0.3.1",
+      appId: document.documentElement.dataset.appId || "home",
+      appVersion: document.documentElement.dataset.appVersion || "v0.4.0",
       getUser: () => account.state.activeUserName,
       isGuest: () => account.isGuestUser() || !usersReady,
       isAdmin: () => usersReady && account.state.activeUserName === account.MASTER_NAME,

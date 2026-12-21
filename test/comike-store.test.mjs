@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import vm from "node:vm";
+
+async function setup() {
+  const docs = new Map();
+  const subscriptions = [];
+  let sequence = 0;
+  const source = (await readFile(new URL("../comike-log/store.mjs", import.meta.url), "utf8"))
+    .replace(/import\s+\{[\s\S]*?\}\s+from\s+"https:[^"]+";\s*/g, "")
+    .replace('import { db } from "/home/firebase.mjs?v=0.3.2";', "")
+    .replace(/^export /gm, "") + "\nglobalThis.exports = { createPlan, createEventCircle, removePlan, subscribePlans, setPlanStatus };";
+  const context = {
+    db: {},
+    collection: (_db, name) => ({ name }),
+    doc: (collectionRef, id) => ({ key: `${collectionRef.name}/${id || `new${++sequence}`}`, id: id || `new${sequence}` }),
+    where: (...args) => args,
+    query: (collectionRef, condition) => ({ collectionRef, condition }),
+    onSnapshot: (ref, success, failure) => { subscriptions.push({ ref, success, failure }); return () => {}; },
+    serverTimestamp: () => "time",
+    addDoc: async () => {},
+    updateDoc: async (ref, values) => docs.set(ref.key, { ...docs.get(ref.key), ...values }),
+    runTransaction: async (_db, callback) => {
+      const operations = [];
+      await callback({
+        get: async (ref) => ({ exists: () => docs.has(ref.key), data: () => docs.get(ref.key) }),
+        set: (ref, value) => operations.push(() => docs.set(ref.key, value)),
+        delete: (ref) => operations.push(() => docs.delete(ref.key))
+      });
+      operations.forEach((op) => op());
+    }
+  };
+  vm.runInNewContext(source, context);
+  return { ...context.exports, docs, subscriptions };
+}
+
+test("purchase plans subscribe to the selected user, not other users", async () => {
+  const store = await setup();
+  store.subscribePlans("Alice", () => {}, () => {});
+  assert.equal(store.subscriptions[0].ref.collectionRef.name, "comike_purchase_plans");
+  assert.equal(store.subscriptions[0].ref.condition[0], "userName");
+  assert.equal(store.subscriptions[0].ref.condition[2], "Alice");
+});
+
+test("duplicate plans do not overwrite purchase history and another user has a separate plan", async () => {
+  const store = await setup();
+  const plan = { userName: "Alice", eventId: "e", eventCircleId: "ec", circleId: "c", productId: "p", price: 600 };
+  await store.createPlan(plan);
+  const id = "Alice__e__ec__p";
+  await store.setPlanStatus(id, "bought");
+  await assert.rejects(store.createPlan(plan), /登録済み/);
+  assert.equal(store.docs.get(`comike_purchase_plans/${id}`).status, "bought");
+  await store.createPlan({ ...plan, userName: "Bob" });
+  assert.equal(store.docs.get("comike_purchase_plans/Bob__e__ec__p").status, "planned");
+  await assert.rejects(store.removePlan(id, "Alice"), /削除できません/);
+  await assert.rejects(store.removePlan("Bob__e__ec__p", "Alice"), /削除できません/);
+  await store.removePlan("Bob__e__ec__p", "Bob");
+  assert.equal(store.docs.has("comike_purchase_plans/Bob__e__ec__p"), false);
+});
+
+test("new circles and event participation are saved together without duplicates", async () => {
+  const store = await setup();
+  await store.createEventCircle("e", "", ["1日目 東A-10b", "2日目 西1"], { name: "サークル" });
+  assert.equal(store.docs.get("comike_circles/new1").name, "サークル");
+  assert.equal(store.docs.get("comike_event_circles/e__new1").locations.length, 2);
+  await assert.rejects(store.createEventCircle("e", "new1", [], null), /登録済み/);
+  assert.equal(store.docs.get("comike_event_circles/e__new1").locations.length, 2);
+});

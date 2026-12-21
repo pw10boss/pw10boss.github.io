@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ja" data-app-id="comike" data-app-version="v0.1.0">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1c1917" />
+  <title>コミケ帳</title>
+  <link rel="stylesheet" href="/home/style.css?v=6" />
+  <link rel="stylesheet" href="./style.css?v=0.1.0" />
+</head>
+<body>
+  <header class="shell-header">
+    <div class="brand-area"><a class="home-brand" href="/home/" title="HOMEへ戻る"><span class="brand-mark">本</span><span>コミケ帳</span></a><span class="home-version">v0.1.0（開発中）</span></div>
+    <div class="header-actions">
+      <button type="button" class="report-button" id="openBugReportsBtn" disabled title="ログインすると利用できます">Report</button>
+      <button type="button" class="user-pill-btn" id="openAccountBtn" aria-label="アカウント切り替え・登録"><span class="user-avatar-sm">ゲ</span></button>
+    </div>
+  </header>
+  <main class="content">
+    <p id="syncStatus" role="status">データを読み込み中です...</p>
+    <p id="appError" class="error" role="alert"></p>
+    <section id="eventsView">
+      <div class="section-head"><h1>イベント一覧</h1><button class="btn-primary requires-login" type="button" data-open="eventModal" disabled>＋ イベント登録</button></div>
+      <div id="eventsList" class="card-list"></div>
+    </section>
+    <section id="circlesView" hidden>
+      <div class="section-head"><h1>サークル一覧</h1><button class="btn-primary requires-login" type="button" data-open="circleModal" disabled>＋ サークル登録</button></div>
+      <div id="circlesList" class="card-list"></div>
+    </section>
+    <section id="productsView" hidden>
+      <div class="section-head"><h1>同人誌一覧</h1><button class="btn-primary requires-login" type="button" data-open="productModal" disabled>＋ 商品登録</button></div>
+      <div id="productsList" class="card-list"></div>
+    </section>
+    <section id="eventView" hidden>
+      <button type="button" class="btn-secondary" id="backEvents">← イベント一覧</button>
+      <div class="section-head"><h1 id="eventTitle"></h1><button class="btn-primary requires-login" type="button" id="addEventCircle" disabled>＋ サークル追加</button></div>
+      <p id="eventAddress"></p>
+      <div id="eventCirclesList" class="card-list"></div>
+    </section>
+  </main>
+  <div class="budget-bar" id="budgetBar" hidden>
+    <button type="button" id="budgetButton"><span>残り <strong id="remainingAmount">¥0</strong></span><span>合計 <strong id="totalAmount">¥0</strong></span><span>金種 ›</span></button>
+  </div>
+  <nav class="bottom-nav" aria-label="画面切り替え">
+    <button type="button" data-tab="events" class="active">📅<span>イベント</span></button>
+    <button type="button" data-tab="circles">👥<span>サークル</span></button>
+    <button type="button" data-tab="products">📚<span>同人誌</span></button>
+  </nav>
+
+  <div class="modal-backdrop" id="eventModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="eventModalTitle">
+    <div class="modal-head"><h2 class="modal-title" id="eventModalTitle">イベント登録</h2><button class="btn-ghost" type="button" data-close="eventModal">✕</button></div>
+    <form id="eventForm">
+      <div class="field"><label for="eventName">イベント名 *</label><input id="eventName" required maxlength="120" placeholder="例: C109" /></div>
+      <div class="field"><label for="eventLocation">会場の住所</label><input id="eventLocation" maxlength="300" placeholder="例: 東京都江東区..." /></div>
+      <div class="modal-foot"><button class="btn-secondary" type="button" data-close="eventModal">閉じる</button><button class="btn-primary" type="submit">登録</button></div>
+    </form>
+  </div></div>
+  <div class="modal-backdrop" id="circleModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="circleModalTitle">
+    <div class="modal-head"><h2 class="modal-title" id="circleModalTitle">サークル登録</h2><button class="btn-ghost" type="button" data-close="circleModal">✕</button></div>
+    <form id="circleForm">
+      <div class="field"><label for="circleName">サークル名 *</label><input id="circleName" required maxlength="120" /></div>
+      <div class="field"><label for="circleAuthor">作者名</label><input id="circleAuthor" maxlength="120" /></div>
+      <div class="field"><label for="circleX">XのURL</label><input id="circleX" type="url" maxlength="500" placeholder="https://x.com/..." /></div>
+      <div class="modal-foot"><button class="btn-secondary" type="button" data-close="circleModal">閉じる</button><button class="btn-primary" type="submit">登録</button></div>
+    </form>
+  </div></div>
+  <div class="modal-backdrop" id="productModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="productModalTitle">
+    <div class="modal-head"><h2 class="modal-title" id="productModalTitle">商品登録</h2><button class="btn-ghost" type="button" data-close="productModal">✕</button></div>
+    <form id="productForm">
+      <div class="field"><label for="productCircle">サークル *</label><select id="productCircle" required></select></div>
+      <div class="field"><label for="productName">商品名 *</label><input id="productName" required maxlength="120" /></div>
+      <div class="field"><label for="productType">タイプ *</label><select id="productType"><option>漫画</option><option>小説</option><option>グッズ</option><option>その他</option></select></div>
+      <div class="field"><label for="productPrice">値段（円） *</label><input id="productPrice" type="number" min="0" max="10000000" step="1" required /></div>
+      <div class="modal-foot"><button class="btn-secondary" type="button" data-close="productModal">閉じる</button><button class="btn-primary" type="submit">登録</button></div>
+    </form>
+  </div></div>
+  <div class="modal-backdrop" id="eventCircleModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="eventCircleTitle">
+    <div class="modal-head"><h2 class="modal-title" id="eventCircleTitle">イベントにサークルを追加</h2><button class="btn-ghost" type="button" data-close="eventCircleModal">✕</button></div>
+    <form id="eventCircleForm">
+      <div class="field"><label for="eventCircleSelect">サークル *</label><select id="eventCircleSelect" required></select></div>
+      <div id="newCircleFields" hidden>
+        <div class="field"><label for="eventNewCircleName">サークル名 *</label><input id="eventNewCircleName" maxlength="120" /></div>
+        <div class="field"><label for="eventNewCircleAuthor">作者名</label><input id="eventNewCircleAuthor" maxlength="120" /></div>
+        <div class="field"><label for="eventNewCircleX">XのURL</label><input id="eventNewCircleX" type="url" maxlength="500" placeholder="https://x.com/..." /></div>
+      </div>
+      <div class="field"><label for="eventCircleLocations">参加日・配置（1行に1つ、複数可）</label><textarea id="eventCircleLocations" maxlength="2000" placeholder="1日目 東A-10b&#10;2日目 西B-20a"></textarea></div>
+      <div class="modal-foot"><button class="btn-secondary" type="button" data-close="eventCircleModal">閉じる</button><button class="btn-primary" type="submit">追加</button></div>
+    </form>
+  </div></div>
+  <div class="modal-backdrop" id="planModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="planTitle">
+    <div class="modal-head"><h2 class="modal-title" id="planTitle">買いたい商品を追加</h2><button class="btn-ghost" type="button" data-close="planModal">✕</button></div>
+    <form id="planForm">
+      <div class="field"><label for="planProduct">商品 *</label><select id="planProduct" required></select></div>
+      <p id="purchaseWarning" class="warning" role="status"></p>
+      <div id="existingProductPrice" class="field" hidden><label for="planExistingPrice">今回の値段（円） *</label><input id="planExistingPrice" type="number" min="0" max="10000000" step="1" /></div>
+      <div id="newProductFields" hidden>
+        <div class="field"><label for="planNewName">商品名 *</label><input id="planNewName" maxlength="120" /></div>
+        <div class="field"><label for="planNewType">タイプ *</label><select id="planNewType"><option>漫画</option><option>小説</option><option>グッズ</option><option>その他</option></select></div>
+        <div class="field"><label for="planNewPrice">値段（円） *</label><input id="planNewPrice" type="number" min="0" max="10000000" step="1" /></div>
+      </div>
+      <div class="modal-foot"><button class="btn-secondary" type="button" data-close="planModal">閉じる</button><button class="btn-primary" type="submit">追加</button></div>
+    </form>
+  </div></div>
+  <div class="modal-backdrop" id="budgetModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="budgetTitle">
+    <div class="modal-head"><h2 class="modal-title" id="budgetTitle">用意するお金</h2><button class="btn-ghost" type="button" data-close="budgetModal">✕</button></div>
+    <p>サークルごとの合計を、お釣りなしで支払う場合の目安です。</p>
+    <div id="budgetDetail"></div>
+    <div class="modal-foot"><button class="btn-secondary" type="button" data-close="budgetModal">閉じる</button></div>
+  </div></div>
+  <script type="module" src="./app.mjs?v=0.1.0"></script>
+</body>
+</html>

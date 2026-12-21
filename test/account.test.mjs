@@ -52,12 +52,13 @@ async function setup({ failImport = false, compressAvatarImage = async () => "da
   const source = (await readFile(new URL("../home/account.js", import.meta.url), "utf8"))
     .replace('import { compressAvatarImage } from "./avatar.mjs";', "")
     .replace('import("./account-state.mjs?v=0.3.0")', failImport ? "Promise.reject(new Error('offline'))" : "Promise.resolve(mockState)")
-    .replace('import("./firebase.mjs?v=0.3.1")', "Promise.resolve(mockFirebase)")
-    .replace('import("../shared/report.mjs?v=0.3.0")', "Promise.resolve(mockReport)");
+    .replace('import("./firebase.mjs?v=0.3.2")', "Promise.resolve(mockFirebase)")
+    .replace('import("../shared/report.mjs?v=0.4.0")', "Promise.resolve(mockReport)");
   Object.assign(stateModule, helpersModule);
   vm.runInNewContext(source, {
-    document: { getElementById: element, createElement: node },
-    window: { addEventListener(type, handler) { windowHandlers[type] = handler; } },
+    document: { getElementById: element, createElement: node, documentElement: { dataset: {} } },
+    window: { addEventListener(type, handler) { windowHandlers[type] = handler; }, dispatchEvent() {} },
+    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
     mockState: stateModule, mockFirebase: firebaseModule,
     mockReport: { initReport: () => ({ open() {}, setReports() {}, refreshSession() {} }) },
     compressAvatarImage, setTimeout: () => 1, clearTimeout() {}, confirm: () => true,

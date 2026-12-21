@@ -1,0 +1,80 @@
+import {
+  collection, doc, onSnapshot, addDoc, updateDoc, runTransaction, serverTimestamp, query, where
+} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+import { db } from "/home/firebase.mjs?v=0.3.2";
+
+const collections = {
+  events: "comike_events",
+  circles: "comike_circles",
+  products: "comike_products",
+  eventCircles: "comike_event_circles",
+  plans: "comike_purchase_plans"
+};
+const reference = (type) => collection(db, collections[type]);
+
+export function subscribe(type, onUpdate, onError) {
+  return onSnapshot(reference(type), (snapshot) => {
+    onUpdate(snapshot.docs.map((item) => ({ ...item.data(), id: item.id })));
+  }, onError);
+}
+
+export function subscribePlans(userName, onUpdate, onError) {
+  return onSnapshot(query(reference("plans"), where("userName", "==", userName)), (snapshot) => {
+    onUpdate(snapshot.docs.map((item) => ({ ...item.data(), id: item.id })));
+  }, onError);
+}
+
+export async function create(type, data) {
+  await addDoc(reference(type), { ...data, createdAt: serverTimestamp() });
+}
+
+export async function createEventCircle(eventId, circleId, locations, newCircle) {
+  let newRef;
+  if (newCircle) {
+    newRef = doc(reference("circles"));
+    circleId = newRef.id;
+  }
+  const id = [eventId, circleId].map(encodeURIComponent).join("__");
+  const eventCircle = doc(reference("eventCircles"), id);
+  await runTransaction(db, async (transaction) => {
+    if ((await transaction.get(eventCircle)).exists()) throw new Error("このサークルはイベントに登録済みです");
+    if (newRef) transaction.set(newRef, { ...newCircle, createdAt: serverTimestamp() });
+    transaction.set(eventCircle, { eventId, circleId, locations, createdAt: serverTimestamp() });
+  });
+}
+
+export async function createPlan({ eventId, eventCircleId, circleId, productId, userName, price, newProduct }) {
+  let product;
+  if (newProduct) {
+    product = doc(reference("products"));
+    productId = product.id;
+  }
+  const id = [userName, eventId, eventCircleId, productId].map(encodeURIComponent).join("__");
+  const plan = doc(reference("plans"), id);
+  await runTransaction(db, async (transaction) => {
+    if ((await transaction.get(plan)).exists()) throw new Error("この商品は購入予定に登録済みです");
+    if (product) transaction.set(product, { ...newProduct, circleId, createdAt: serverTimestamp() });
+    transaction.set(plan, {
+      eventId, eventCircleId, circleId, productId, userName, price, status: "planned", createdAt: serverTimestamp()
+    });
+  });
+}
+
+export async function setPlanStatus(id, status) {
+  await updateDoc(doc(reference("plans"), id), { status, updatedAt: serverTimestamp() });
+}
+
+export async function setEventCircleLocations(id, locations) {
+  await updateDoc(doc(reference("eventCircles"), id), { locations });
+}
+
+export async function removePlan(id, userName) {
+  const plan = doc(reference("plans"), id);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(plan);
+    if (!snapshot.exists() || snapshot.data().userName !== userName || snapshot.data().status !== "planned") {
+      throw new Error("購入予定が変更されたため削除できませんでした");
+    }
+    transaction.delete(plan);
+  });
+}

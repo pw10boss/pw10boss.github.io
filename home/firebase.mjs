@@ -12,7 +12,7 @@ const app = initializeApp({
   messagingSenderId: "314024116439",
   appId: "1:314024116439:web:c40cec24d4cf535ab0f092"
 });
-const db = getFirestore(app);
+export const db = getFirestore(app);
 
 export function subscribeUsers(options) {
   let loaded = false;

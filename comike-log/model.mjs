@@ -1,0 +1,53 @@
+export const DENOMINATIONS = [10000, 5000, 1000, 500, 100, 50, 10, 5, 1];
+
+export function yen(value) {
+  return `¥${Number(value).toLocaleString("ja-JP")}`;
+}
+
+export function parsePrice(value) {
+  const text = String(value).trim();
+  if (!/^\d+$/.test(text)) throw new Error("金額は0以上の整数で入力してください");
+  const price = Number(text);
+  if (!Number.isSafeInteger(price) || price > 10000000) throw new Error("金額は1,000万円以下で入力してください");
+  return price;
+}
+
+export function parseLocations(text) {
+  return [...new Set(String(text).split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
+}
+
+export function calculateBudget(plans) {
+  const circles = new Map();
+  let total = 0;
+  let remaining = 0;
+  for (const plan of plans) {
+    const price = parsePrice(plan.price);
+    total += price;
+    if (plan.status !== "bought") remaining += price;
+    circles.set(plan.eventCircleId, (circles.get(plan.eventCircleId) || 0) + price);
+  }
+  const denominations = Object.fromEntries(DENOMINATIONS.map((value) => [value, 0]));
+  for (const amount of circles.values()) {
+    let rest = amount;
+    for (const value of DENOMINATIONS) {
+      denominations[value] += Math.floor(rest / value);
+      rest %= value;
+    }
+  }
+  return { total, remaining, denominations };
+}
+
+export function safeExternalUrl(value) {
+  if (!value) return "";
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+export function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+}
