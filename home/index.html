@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#1c1917" />
     <title>HOME | My Apps</title>
-    <link rel="stylesheet" href="./style.css?v=5" />
+    <link rel="stylesheet" href="./style.css?v=6" />
   </head>
   <body>
     <header class="shell-header">
@@ -14,11 +14,11 @@
           <span class="brand-mark" aria-hidden="true">H</span>
           <span>HOME</span>
         </a>
-        <span class="home-version">v0.3.0（開発中）</span>
+        <span class="home-version">v0.3.1（開発中）</span>
       </div>
       <div class="header-actions">
         <button type="button" class="report-button" id="openBugReportsBtn" disabled title="ログインすると利用できます">Report</button>
-        <button type="button" class="account-button" id="openAccountBtn">アカウント</button>
+        <button type="button" class="user-pill-btn" id="openAccountBtn" aria-label="アカウント切り替え・登録"><span class="user-avatar-sm">ゲ</span></button>
       </div>
     </header>
 
@@ -77,46 +77,40 @@
         </section>
       </section>
     </div>
-    <dialog id="accountDialog" class="account-dialog" aria-labelledby="accountTitle">
-      <div class="account-head">
-        <h2 id="accountTitle">共通アカウント</h2>
-        <button type="button" id="closeAccountBtn" aria-label="閉じる">✕</button>
-      </div>
-      <p id="accountStatus" role="status">アカウント情報を読み込み中です...</p>
-      <p id="accountMessage" class="account-message" role="alert"></p>
-      <form id="loginForm">
-        <label for="loginName">ユーザー名</label>
-        <input id="loginName" autocomplete="username" required />
-        <label for="loginPassword">パスワード（数字4桁）</label>
-        <input id="loginPassword" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="current-password" required />
-        <button type="submit" class="account-primary">ログイン</button>
-      </form>
-      <button type="button" id="logoutBtn" class="account-secondary" hidden>ログアウト</button>
-      <form id="registerForm">
-        <div class="register-field">
-          <label for="newName">新しいアカウントを追加（半角英数字） *</label>
-          <input id="newName" type="text" pattern="[A-Za-z0-9]+" autocomplete="username" placeholder="例: RamenFan01" required />
+    <div class="modal-backdrop" id="accountDialog">
+      <div class="modal account-modal" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
+        <div class="modal-head">
+          <h2 class="modal-title" id="accountTitle">ログイン・アカウント登録</h2>
+          <button type="button" class="btn-ghost" id="closeAccountBtn" aria-label="閉じる">✕</button>
         </div>
-        <div class="register-field">
-          <label for="newPassword">パスワード（4桁の数字） *</label>
-          <input id="newPassword" class="register-password" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="0000" required />
+        <div id="accountStatus" class="locked-note" role="status">アカウント情報を読み込み中です...</div>
+        <p id="accountMessage" class="account-message" role="alert"></p>
+        <form id="loginForm">
+          <div class="field"><label for="loginName">ユーザー名</label><input id="loginName" type="text" autocomplete="username" required placeholder="ユーザー名" /></div>
+          <div class="field"><label for="loginPassword">パスワード（4桁の数字）</label><input id="loginPassword" class="password-input" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" autocomplete="current-password" required placeholder="0000" /></div>
+          <div class="modal-foot"><button type="button" class="btn-secondary" id="closeLoginBtn">閉じる</button><button type="submit" class="btn-primary">ログイン</button></div>
+        </form>
+        <div id="signedInActions" style="display:none; margin:10px 0;"><button type="button" class="btn-secondary" id="logoutBtn">ログアウトしてゲストに戻る</button></div>
+        <div id="adminUsersSection" style="display:none; margin:10px 0;">
+          <button type="button" class="btn-secondary" id="toggleAdminUsersBtn" aria-expanded="false">＋ ユーザー一覧を表示</button>
+          <div id="adminUsersPanel" style="display:none; margin-top:10px;"><div class="user-list-box" id="accountListBox"></div></div>
         </div>
-        <div class="register-field">
-          <label for="newAvatar">アイコン画像（任意・自動縮小）</label>
-          <div class="register-avatar-row">
-            <div class="register-avatar-preview" id="avatarPreview">?</div>
-            <div class="register-avatar-input">
-              <input type="file" id="newAvatar" accept="image/*" />
-              <button type="button" class="register-avatar-clear" id="clearAvatarBtn" hidden>アイコンを消去</button>
+        <hr style="border:none; border-top:1px solid var(--line); margin:14px 0;" />
+        <form id="registerForm">
+          <div class="field"><label for="newName">新しいアカウントを追加（半角英数字） *</label><input id="newName" type="text" required pattern="[A-Za-z0-9]+" autocomplete="username" placeholder="例: RamenFan01" /></div>
+          <div class="field"><label for="newPassword">パスワード（4桁の数字） *</label><input id="newPassword" class="password-input" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required placeholder="0000" /></div>
+          <div class="field">
+            <label for="newAvatar">アイコン画像（任意・自動縮小）</label>
+            <div style="display:flex; align-items:center; gap:12px; margin-top:4px;">
+              <div class="user-avatar-lg" id="avatarPreview">?</div>
+              <div style="flex:1; min-width:0;"><input type="file" id="newAvatar" accept="image/*" /><button type="button" class="btn-ghost" id="clearAvatarBtn" hidden style="margin-top:6px;">アイコンを消去</button></div>
             </div>
           </div>
-        </div>
-        <div class="register-actions">
-          <button type="button" class="register-close" id="closeRegisterBtn">閉じる</button>
-          <button type="submit" class="register-submit" id="registerBtn">追加してログイン</button>
-        </div>
-      </form>
-    </dialog>
-    <script type="module" src="./account.js?v=3"></script>
+          <div class="modal-foot"><button type="button" class="btn-secondary" id="closeRegisterBtn">閉じる</button><button type="submit" class="btn-primary" id="registerBtn">追加してログイン</button></div>
+        </form>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+    <script type="module" src="./account.js?v=4"></script>
   </body>
 </html>

@@ -10,6 +10,90 @@ let avatarData = "";
 let avatarProcessing = false;
 let avatarFailed = false;
 let avatarRequestId = 0;
+let toastTimer;
+
+function showToast(message) {
+  const toast = $("toast");
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("show"), 2200);
+}
+
+function closeAccount() {
+  $("accountDialog").classList.remove("open");
+}
+
+function resetAdminPanel() {
+  $("adminUsersPanel").style.display = "none";
+  $("toggleAdminUsersBtn").setAttribute("aria-expanded", "false");
+  $("toggleAdminUsersBtn").textContent = "＋ ユーザー一覧を表示";
+}
+
+function renderAvatar(target, user, size) {
+  const element = document.createElement(user.avatar ? "img" : "span");
+  element.className = size;
+  if (user.avatar) {
+    element.src = user.avatar;
+    element.alt = user.name;
+  } else {
+    element.textContent = user.name.slice(0, 1) || "?";
+    element.setAttribute("aria-hidden", "true");
+  }
+  target.replaceChildren(element);
+}
+
+function renderUsers() {
+  const box = $("accountListBox");
+  box.replaceChildren();
+  if (!account || account.isGuestUser() || account.state.activeUserName !== account.MASTER_NAME) return;
+  for (const user of account.state.users) {
+    const card = document.createElement("div");
+    const current = user.name === account.state.activeUserName;
+    card.className = `user-select-card${current ? " active" : ""}`;
+    const left = document.createElement("div");
+    left.className = "user-select-left";
+    const avatar = document.createElement("span");
+    renderAvatar(avatar, user, "user-avatar-sm");
+    const name = document.createElement("span");
+    name.className = user.name === account.MASTER_NAME ? "user-name-text is-master" : "user-name-text";
+    name.style.fontSize = "0.9rem";
+    name.textContent = user.name;
+    left.append(avatar, name);
+    const actions = document.createElement("div");
+    actions.className = "user-select-actions";
+    if (current) {
+      const currentLabel = document.createElement("span");
+      currentLabel.textContent = "使用中";
+      currentLabel.style.cssText = "font-size:0.76rem; font-weight:800; color:#b45309;";
+      actions.append(currentLabel);
+    } else if (user.name !== account.MASTER_NAME) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn-danger-ghost";
+      button.textContent = "削除";
+      button.addEventListener("click", async () => {
+        if (!usersReady || account.isGuestUser() || account.state.activeUserName !== account.MASTER_NAME ||
+            !account.state.users.some((item) => item.name === user.name)) return;
+        if (!confirm(`アカウント「${user.name}」を削除しますか？`)) return;
+        button.disabled = true;
+        try {
+          await account.deleteUserDoc(user.docId || user.name);
+          account.state.users = account.state.users.filter((item) => item.name !== user.name);
+          renderAccount();
+          showToast(`アカウント「${user.name}」を削除しました`);
+        } catch (error) {
+          console.error(error);
+          showToast("アカウントの削除に失敗しました");
+          button.disabled = false;
+        }
+      });
+      actions.append(button);
+    }
+    card.append(left, actions);
+    box.append(card);
+  }
+}
 
 function updateAvatarPreview() {
   const preview = $("avatarPreview");
@@ -38,7 +122,8 @@ function renderAccount() {
     $("accountStatus").textContent = accountError || "アカウント情報を読み込み中です...";
     $("loginForm").hidden = true;
     $("registerForm").hidden = true;
-    $("logoutBtn").hidden = true;
+    $("signedInActions").style.display = "none";
+    $("adminUsersSection").style.display = "none";
     return;
   }
   const { state, isGuestUser } = account;
@@ -46,25 +131,45 @@ function renderAccount() {
   $("openBugReportsBtn").disabled = guest || !usersReady || !report;
   $("openBugReportsBtn").title = guest ? "ログインすると利用できます" : "Report";
   report?.refreshSession();
-  $("openAccountBtn").textContent = guest ? "ゲスト" : state.activeUserName;
+  const user = state.users.find((item) => item.name === state.activeUserName) || { name: state.activeUserName };
+  renderAvatar($("openAccountBtn"), user, "user-avatar-sm");
+  $("openAccountBtn").title = `${user.name}（アカウント切り替え・登録）`;
+  $("openAccountBtn").setAttribute("aria-label", $("openAccountBtn").title);
   $("accountStatus").textContent = accountError || (usersReady
-    ? guest ? "ゲストとして利用中です。" : `${state.activeUserName} でログイン中です。`
+    ? guest ? "ゲストとして閲覧中です。記録やお気に入りにはログインしてください。" : `${state.activeUserName} でログイン中です。`
     : "アカウント情報を読み込み中です...");
-  $("loginForm").hidden = !guest || !usersReady;
-  $("registerForm").hidden = !guest || !usersReady;
-  $("logoutBtn").hidden = guest;
-  $("registerBtn").disabled = registerPending || avatarProcessing || avatarFailed;
+  $("loginForm").hidden = !guest;
+  $("registerForm").hidden = false;
+  $("signedInActions").style.display = guest ? "none" : "block";
+  const admin = !guest && state.activeUserName === account.MASTER_NAME;
+  $("adminUsersSection").style.display = admin ? "block" : "none";
+  if (!admin) resetAdminPanel();
+  renderUsers();
+  $("registerBtn").disabled = !usersReady || registerPending || avatarProcessing || avatarFailed;
 }
 
 $("openAccountBtn").addEventListener("click", () => {
-  $("accountMessage").textContent = avatarFailed
-    ? "アイコン画像を読み込めませんでした。別の画像を選ぶか、消去してください。"
-    : "";
+  $("loginForm").reset();
+  $("registerForm").reset();
+  clearAvatar();
+  resetAdminPanel();
+  $("accountMessage").textContent = "";
   renderAccount();
-  $("accountDialog").showModal();
+  $("accountDialog").classList.add("open");
 });
-$("closeAccountBtn").addEventListener("click", () => $("accountDialog").close());
-$("closeRegisterBtn").addEventListener("click", () => $("accountDialog").close());
+$("closeAccountBtn").addEventListener("click", closeAccount);
+$("closeLoginBtn").addEventListener("click", closeAccount);
+$("closeRegisterBtn").addEventListener("click", closeAccount);
+$("accountDialog").addEventListener("click", (event) => {
+  if (event.target === $("accountDialog")) closeAccount();
+});
+$("toggleAdminUsersBtn").addEventListener("click", () => {
+  if (!account || account.isGuestUser() || account.state.activeUserName !== account.MASTER_NAME) return;
+  const open = $("adminUsersPanel").style.display !== "none";
+  $("adminUsersPanel").style.display = open ? "none" : "block";
+  $("toggleAdminUsersBtn").setAttribute("aria-expanded", String(!open));
+  $("toggleAdminUsersBtn").textContent = open ? "＋ ユーザー一覧を表示" : "− ユーザー一覧を閉じる";
+});
 $("newName").addEventListener("input", updateAvatarPreview);
 $("clearAvatarBtn").addEventListener("click", () => {
   clearAvatar();
@@ -103,7 +208,9 @@ $("newAvatar").addEventListener("change", async (event) => {
 $("logoutBtn").addEventListener("click", () => {
   account.setActiveUser(account.GUEST_NAME);
   $("accountMessage").textContent = "";
+  closeAccount();
   renderAccount();
+  showToast("ゲストに切り替えました");
 });
 
 for (const id of ["loginPassword", "newPassword"]) {
@@ -114,18 +221,23 @@ for (const id of ["loginPassword", "newPassword"]) {
 
 $("loginForm").addEventListener("submit", (event) => {
   event.preventDefault();
-  if (!usersReady || !account) return;
+  if (!usersReady || !account) {
+    showToast("アカウント情報を読み込み中です。少し待ってからお試しください");
+    return;
+  }
   const name = $("loginName").value.trim();
   const password = $("loginPassword").value;
   const user = account.findUserByName(account.state.users, name, account.normalizeAccountName);
   if (!name || !/^\d{4}$/.test(password) || !user || password !== user.password) {
-    $("accountMessage").textContent = "ユーザー名またはパスワードが正しくありません";
+    showToast("ユーザー名またはパスワードが正しくありません");
     return;
   }
   account.setActiveUser(user.name);
   $("loginForm").reset();
   $("accountMessage").textContent = "";
+  closeAccount();
   renderAccount();
+  showToast(`${user.name} でログインしました`);
 });
 
 $("registerForm").addEventListener("submit", async (event) => {
@@ -133,12 +245,19 @@ $("registerForm").addEventListener("submit", async (event) => {
   if (!usersReady || !account || registerPending || avatarProcessing || avatarFailed) return;
   const name = $("newName").value.trim();
   const password = $("newPassword").value;
-  if (!account.isValidNewUsername(name) || !/^\d{4}$/.test(password)) {
-    $("accountMessage").textContent = "ユーザー名は半角英数字、パスワードは数字4桁で入力してください";
+  if (!account.isValidNewUsername(name)) {
+    showToast("ユーザー名は半角英数字のみ使用できます");
+    $("newName").focus();
+    return;
+  }
+  if (!/^\d{4}$/.test(password)) {
+    showToast("パスワードは4桁の数字で入力してください");
+    $("newPassword").focus();
     return;
   }
   if (account.findUserByName(account.state.users, name, account.normalizeAccountName)) {
-    $("accountMessage").textContent = "そのユーザー名はすでに使われています";
+    showToast("そのユーザー名はすでに使われています");
+    $("newName").focus();
     return;
   }
   const normalizedName = account.normalizeAccountName(name);
@@ -157,11 +276,13 @@ $("registerForm").addEventListener("submit", async (event) => {
     account.setActiveUser(normalizedName);
     $("registerForm").reset();
     clearAvatar();
+    closeAccount();
+    showToast(`${normalizedName} でログインしました`);
   } catch (error) {
     console.error(error);
-    $("accountMessage").textContent = error?.code === "username-already-exists"
+    showToast(error?.code === "username-already-exists"
       ? "そのユーザー名はすでに使われています"
-      : "アカウントの保存に失敗しました";
+      : "アカウントの保存に失敗しました");
   } finally {
     registerPending = false;
     renderAccount();
@@ -172,12 +293,12 @@ async function initializeAccounts() {
   try {
     const [stateModule, firebaseModule, reportModule] = await Promise.all([
       import("./account-state.mjs?v=0.3.0"),
-      import("./firebase.mjs?v=0.3.0"),
+      import("./firebase.mjs?v=0.3.1"),
       import("../shared/report.mjs?v=0.3.0")
     ]);
     account = { ...stateModule, ...firebaseModule };
     report = reportModule.initReport({
-      appId: "home", appVersion: "v0.3.0",
+      appId: "home", appVersion: "v0.3.1",
       getUser: () => account.state.activeUserName,
       isGuest: () => account.isGuestUser() || !usersReady,
       isAdmin: () => usersReady && account.state.activeUserName === account.MASTER_NAME,

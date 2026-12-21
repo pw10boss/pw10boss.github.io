@@ -5,14 +5,20 @@ import vm from "node:vm";
 
 async function setup({ failImport = false, compressAvatarImage = async () => "data:image/jpeg;base64,abc" } = {}) {
   const elements = new Map();
+  function node() {
+    const classes = new Set();
+    return {
+      value: "", textContent: "", hidden: false, disabled: false, handlers: {}, style: {},
+      classList: { add(value) { classes.add(value); }, remove(value) { classes.delete(value); }, contains(value) { return classes.has(value); } },
+      addEventListener(type, handler) { this.handlers[type] = handler; },
+      setAttribute(name, value) { this[name] = value; },
+      append(...children) { this.children = [...(this.children || []), ...children]; },
+      reset() {}, focus() {}, replaceChildren(...children) { this.children = children; this.child = children[0]; }
+    };
+  }
   function element(id) {
     if (!elements.has(id)) {
-      elements.set(id, {
-        value: "", textContent: "", hidden: false, disabled: false, handlers: {},
-        classList: { add() {}, remove() {} },
-        addEventListener(type, handler) { this.handlers[type] = handler; },
-        reset() {}, showModal() {}, close() {}, replaceChildren(child) { this.child = child; }
-      });
+      elements.set(id, node());
     }
     return elements.get(id);
   }
@@ -20,6 +26,7 @@ async function setup({ failImport = false, compressAvatarImage = async () => "da
   let storedName = "ゲスト";
   let subscription;
   const writes = [];
+  const deletes = [];
   const stateModule = {
     state: { users: [], activeUserName: storedName },
     GUEST_NAME: "ゲスト", MASTER_NAME: "ADMIN", DEFAULT_MASTER_PASSWORD: "0000",
@@ -35,7 +42,8 @@ async function setup({ failImport = false, compressAvatarImage = async () => "da
   const firebaseModule = {
     subscribeUsers(options) { subscription = options; },
     subscribeBugReports() {},
-    async createUserDoc(id, payload) { writes.push({ id, payload }); }
+    async createUserDoc(id, payload) { writes.push({ id, payload }); },
+    async deleteUserDoc(id) { deletes.push(id); }
   };
   const helpersModule = {
     isValidNewUsername: (name) => /^[A-Za-z0-9]+$/.test(name),
@@ -44,19 +52,19 @@ async function setup({ failImport = false, compressAvatarImage = async () => "da
   const source = (await readFile(new URL("../home/account.js", import.meta.url), "utf8"))
     .replace('import { compressAvatarImage } from "./avatar.mjs";', "")
     .replace('import("./account-state.mjs?v=0.3.0")', failImport ? "Promise.reject(new Error('offline'))" : "Promise.resolve(mockState)")
-    .replace('import("./firebase.mjs?v=0.3.0")', "Promise.resolve(mockFirebase)")
+    .replace('import("./firebase.mjs?v=0.3.1")', "Promise.resolve(mockFirebase)")
     .replace('import("../shared/report.mjs?v=0.3.0")', "Promise.resolve(mockReport)");
   Object.assign(stateModule, helpersModule);
   vm.runInNewContext(source, {
-    document: { getElementById: element, createElement: () => ({}) },
+    document: { getElementById: element, createElement: node },
     window: { addEventListener(type, handler) { windowHandlers[type] = handler; } },
     mockState: stateModule, mockFirebase: firebaseModule,
     mockReport: { initReport: () => ({ open() {}, setReports() {}, refreshSession() {} }) },
-    compressAvatarImage,
+    compressAvatarImage, setTimeout: () => 1, clearTimeout() {}, confirm: () => true,
     console: { error() {} }
   });
   await new Promise((resolve) => setImmediate(resolve));
-  return { element, stateModule, windowHandlers, writes, subscription, setStoredName(name) { storedName = name; } };
+  return { element, stateModule, windowHandlers, writes, deletes, subscription, setStoredName(name) { storedName = name; } };
 }
 
 test("HOME login and logout update the shared session", async () => {
@@ -69,7 +77,7 @@ test("HOME login and logout update the shared session", async () => {
   app.element("loginPassword").value = "1234";
   app.element("loginForm").handlers.submit({ preventDefault() {} });
   assert.equal(app.stateModule.state.activeUserName, "Alice");
-  assert.equal(app.element("openAccountBtn").textContent, "Alice");
+  assert.equal(app.element("openAccountBtn").child.textContent, "A");
   app.element("logoutBtn").handlers.click();
   assert.equal(app.stateModule.state.activeUserName, "ゲスト");
 });
@@ -93,10 +101,10 @@ test("HOME follows session changes from other tabs", async () => {
   app.subscription.onUsersUpdated([{ name: "Alice", password: "1234" }]);
   app.setStoredName("Alice");
   app.windowHandlers.storage({ key: "ramen_log_active_user_v2" });
-  assert.equal(app.element("openAccountBtn").textContent, "Alice");
+  assert.equal(app.element("openAccountBtn").child.textContent, "A");
   app.setStoredName("ゲスト");
   app.windowHandlers.storage({ key: "ramen_log_active_user_v2" });
-  assert.equal(app.element("openAccountBtn").textContent, "ゲスト");
+  assert.equal(app.element("openAccountBtn").child.textContent, "ゲ");
 });
 
 test("HOME reports account loading failure", async () => {
@@ -148,4 +156,43 @@ test("clearing an image while it is processing does not restore the old image", 
   await processing;
   await app.element("registerForm").handlers.submit({ preventDefault() {} });
   assert.equal(app.writes[0].payload.avatar, "");
+});
+
+test("account popup closes on login and registration remains available while signed in", async () => {
+  const app = await setup();
+  app.subscription.onUsersUpdated([{ name: "Alice", password: "1234" }]);
+  app.element("openAccountBtn").handlers.click();
+  assert.equal(app.element("accountDialog").classList.contains("open"), true);
+  app.element("loginName").value = "Alice";
+  app.element("loginPassword").value = "1234";
+  app.element("loginForm").handlers.submit({ preventDefault() {} });
+  assert.equal(app.element("accountDialog").classList.contains("open"), false);
+  app.element("openAccountBtn").handlers.click();
+  assert.equal(app.element("loginForm").hidden, true);
+  assert.equal(app.element("registerForm").hidden, false);
+  assert.equal(app.element("signedInActions").style.display, "block");
+});
+
+test("ADMIN can show the user list and delete only other users", async () => {
+  const app = await setup();
+  app.subscription.onUsersUpdated([
+    { name: "ADMIN", password: "0000", docId: "admin" },
+    { name: "Alice", password: "1234", docId: "alice" }
+  ]);
+  app.element("loginName").value = "ADMIN";
+  app.element("loginPassword").value = "0000";
+  app.element("loginForm").handlers.submit({ preventDefault() {} });
+  app.element("openAccountBtn").handlers.click();
+  assert.equal(app.element("adminUsersSection").style.display, "block");
+  app.element("toggleAdminUsersBtn").handlers.click();
+  assert.equal(app.element("adminUsersPanel").style.display, "block");
+  const cards = app.element("accountListBox").children;
+  assert.equal(cards[0].children[1].children[0].textContent, "使用中");
+  const deleteButton = cards[1].children[1].children[0];
+  await deleteButton.handlers.click();
+  assert.deepEqual(app.deletes, ["alice"]);
+  app.element("logoutBtn").handlers.click();
+  assert.equal(app.element("adminUsersSection").style.display, "none");
+  await deleteButton.handlers.click();
+  assert.deepEqual(app.deletes, ["alice"]);
 });

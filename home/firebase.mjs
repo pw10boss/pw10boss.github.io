@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
 import {
   getFirestore, collection, addDoc, doc, onSnapshot, runTransaction,
-  serverTimestamp, updateDoc
+  serverTimestamp, updateDoc, deleteDoc
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
 const app = initializeApp({
@@ -66,6 +66,10 @@ export async function createUserDoc(id, payload) {
     }
     transaction.set(reference, payload);
   });
+}
+
+export async function deleteUserDoc(id) {
+  await deleteDoc(doc(db, "ramen_users", id));
 }
 
 export function subscribeBugReports(onUpdate, onError) {
