@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBudget, formatDayLocations, locationsForDay, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+import { calculateBudget, editionLabel, formatDayLocations, locationsForDay, parseEdition, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
 
 test("sums exact change per circle, not after combining the totals", () => {
   const result = calculateBudget([
@@ -34,6 +34,14 @@ test("circle names can repeat when their authors differ", () => {
   assert.equal(sameCircleIdentity(circle, { name: "星空サークル", author: "作者B" }), false);
   assert.equal(sameCircleIdentity(circle, { name: " 星空サークル ", author: "作者A" }), true);
   assert.equal(sameCircleIdentity({ name: "Circle", author: "Writer" }, { name: "circle", author: "writer" }), true);
+});
+
+test("product edition accepts new, existing and unspecified, including legacy products", () => {
+  assert.equal(editionLabel(parseEdition("new")), "新刊");
+  assert.equal(editionLabel(parseEdition("existing")), "既刊");
+  assert.equal(editionLabel(parseEdition("")), "");
+  assert.equal(editionLabel(undefined), "");
+  assert.throws(() => parseEdition("invalid"), /新刊・既刊/);
 });
 
 test("multi-day participation validates and filters days without confusing day 1 and day 10", () => {

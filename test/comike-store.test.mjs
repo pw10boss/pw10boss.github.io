@@ -164,7 +164,11 @@ test("new products created from purchase plans retain their creator", async () =
   const store = await setup();
   await store.createPlan({
     eventId: "e", eventCircleId: "ec", circleId: "c", productId: "",
-    userName: "Alice", price: 600, newProduct: { name: "新刊", type: "漫画", price: 600 }
+    userName: "Alice", price: 600, newProduct: { name: "本", type: "漫画", edition: "new", price: 600 }
   });
   assert.equal(store.docs.get("comike_products/new1").createdBy, "Alice");
+  assert.equal(store.docs.get("comike_products/new1").edition, "new");
+  await store.update("products", "new1", { edition: "existing" }, "Alice");
+  assert.equal(store.docs.get("comike_products/new1").edition, "existing");
+  assert.equal(store.docs.get("comike_purchase_plans/Alice__e__ec__new1").price, 600);
 });

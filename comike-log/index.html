@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja" data-app-id="comike" data-app-version="v0.1.11">
+<html lang="ja" data-app-id="comike" data-app-version="v0.1.12">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -10,7 +10,7 @@
 </head>
 <body>
   <header class="shell-header">
-    <div class="brand-area"><a class="home-brand" href="/home/" title="HOMEへ戻る"><span class="brand-mark">本</span><span>コミケ帳</span></a><span class="home-version">v0.1.11（開発中）</span></div>
+    <div class="brand-area"><a class="home-brand" href="/home/" title="HOMEへ戻る"><span class="brand-mark">本</span><span>コミケ帳</span></a><span class="home-version">v0.1.12（開発中）</span></div>
     <div class="header-actions">
       <button type="button" class="report-button" id="openBugReportsBtn" disabled title="ログインすると利用できます">Report</button>
       <button type="button" class="user-pill-btn" id="openAccountBtn" aria-label="アカウント切り替え・登録"><span class="user-avatar-sm">ゲ</span></button>
@@ -75,6 +75,7 @@
       <div class="field"><label for="productCircle">サークル *</label><select id="productCircle" required></select></div>
       <div class="field"><label for="productName">商品名 *</label><input id="productName" required maxlength="120" /></div>
       <div class="field"><label for="productType">タイプ *</label><select id="productType"><option>漫画</option><option>小説</option><option>グッズ</option><option>その他</option></select></div>
+      <div class="field"><label for="productEdition">新刊・既刊</label><select id="productEdition"><option value="">未設定</option><option value="new">新刊</option><option value="existing">既刊</option></select></div>
       <div class="field"><label for="productPrice">値段（円） *</label><input id="productPrice" type="number" min="0" max="10000000" step="1" required /></div>
       <div class="modal-foot"><button class="btn-secondary" type="button" data-close="productModal">閉じる</button><button class="btn-primary" id="productSubmit" type="submit">登録</button></div>
     </form>
@@ -103,6 +104,7 @@
       <div id="newProductFields" hidden>
         <div class="field"><label for="planNewName">商品名 *</label><input id="planNewName" maxlength="120" /></div>
         <div class="field"><label for="planNewType">タイプ *</label><select id="planNewType"><option>漫画</option><option>小説</option><option>グッズ</option><option>その他</option></select></div>
+        <div class="field"><label for="planNewEdition">新刊・既刊</label><select id="planNewEdition"><option value="">未設定</option><option value="new">新刊</option><option value="existing">既刊</option></select></div>
         <div class="field"><label for="planNewPrice">値段（円） *</label><input id="planNewPrice" type="number" min="0" max="10000000" step="1" /></div>
       </div>
       <div class="modal-foot"><button class="btn-secondary" type="button" data-close="planModal">閉じる</button><button class="btn-primary" type="submit">追加</button></div>
@@ -114,6 +116,6 @@
     <div id="budgetDetail"></div>
     <div class="modal-foot"><button class="btn-secondary" type="button" data-close="budgetModal">閉じる</button></div>
   </div></div>
-  <script type="module" src="./app.mjs?v=0.1.11"></script>
+  <script type="module" src="./app.mjs?v=0.1.12"></script>
 </body>
 </html>

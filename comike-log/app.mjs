@@ -1,4 +1,4 @@
-import { calculateBudget, escapeHtml as esc, formatDayLocations, locationsForDay, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.8";
+import { calculateBudget, editionLabel, escapeHtml as esc, formatDayLocations, locationsForDay, parseEdition, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.12";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 
 const $ = (id) => document.getElementById(id);
@@ -150,7 +150,7 @@ function render() {
     </article>`).join("")
     : '<p class="muted">サークルはまだ登録されていません。</p>';
   $("productsList").innerHTML = activeProducts.length ? activeProducts.map((product) => `
-    <article class="card"><h2>${esc(product.name)}</h2><p>${esc(circleName(product.circleId))} · ${esc(product.type)} · ${yen(product.price)}</p>
+    <article class="card"><h2>${esc(product.name)}</h2><p>${esc(circleName(product.circleId))} · ${esc(product.type)}${editionLabel(product.edition) ? ` · ${editionLabel(product.edition)}` : ""} · ${yen(product.price)}</p>
     ${historyText(product.id) ? `<p class="warning">${esc(historyText(product.id))}</p>` : ""}
     ${canManage(product) ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-product="${esc(product.id)}">編集</button>
     ${(isAdmin() || product.createdBy === session.userName) ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-product="${esc(product.id)}">削除</button>` : ""}</div>` : ""}
@@ -199,7 +199,7 @@ function render() {
       ${!isSignedIn() ? '<p class="muted">ログインすると購入予定を利用できます。</p>' : !plansReady ? '<p class="muted">購入予定を読み込み中です...</p>' : circlePlans.length ? circlePlans.map((plan) => {
         const product = productById(plan.productId);
         const status = plan.status === "bought" ? "購入済み" : plan.status === "soldout" ? "完売" : "未購入";
-        return `<div class="plan"><div class="plan-title"><strong>${esc(product?.name || "不明な商品")} · ${yen(plan.price)}</strong><span class="badge ${esc(plan.status)}">${status}</span></div>
+        return `<div class="plan"><div class="plan-title"><strong>${esc(product?.name || "不明な商品")}${editionLabel(product?.edition) ? ` · ${editionLabel(product.edition)}` : ""} · ${yen(plan.price)}</strong><span class="badge ${esc(plan.status)}">${status}</span></div>
           <div class="card-actions"><button class="btn-secondary requires-login plan-bought" type="button" data-plan-status="${esc(plan.id)}" data-status="${plan.status === "bought" ? "planned" : "bought"}" aria-pressed="${plan.status === "bought"}" ${plan.status === "bought" ? 'title="押すと購入済みを取り消します"' : ""}>購入済み</button>
           ${plan.status !== "bought" ? `<button class="btn-secondary requires-login plan-soldout" type="button" data-plan-status="${esc(plan.id)}" data-status="${plan.status === "soldout" ? "planned" : "soldout"}" aria-pressed="${plan.status === "soldout"}" ${plan.status === "soldout" ? 'title="押すと完売を取り消します"' : ""}>完売</button>` : ""}
           ${plan.status === "planned" ? `<button class="btn-ghost requires-login" type="button" data-remove-plan="${esc(plan.id)}">予定から外す</button>` : ""}</div></div>`;
@@ -437,7 +437,7 @@ attachForm("circleForm", () => {
 attachForm("productForm", () => {
   const values = {
     circleId: required("productCircle", "サークル"), name: required("productName", "商品名"),
-    type: $("productType").value, price: parsePrice($("productPrice").value)
+    type: $("productType").value, edition: parseEdition($("productEdition").value), price: parsePrice($("productPrice").value)
   };
   return editingProductRecord
     ? store.update("products", editingProductRecord, values, session.userName)
@@ -468,7 +468,8 @@ attachForm("planForm", () => {
   if (!entry) throw new Error("サークルが見つかりません。画面を再読み込みしてください");
   const productId = required("planProduct", "商品");
   const newProduct = productId === "__new" ? {
-    name: required("planNewName", "商品名"), type: $("planNewType").value, price: parsePrice($("planNewPrice").value)
+    name: required("planNewName", "商品名"), type: $("planNewType").value,
+    edition: parseEdition($("planNewEdition").value), price: parsePrice($("planNewPrice").value)
   } : null;
   const product = newProduct || data.products.find((item) => item.id === productId && item.circleId === entry.circleId);
   if (!product) throw new Error("商品が見つかりません");
@@ -563,6 +564,7 @@ document.addEventListener("click", async (event) => {
     $("productCircle").value = product.circleId;
     $("productName").value = product.name;
     $("productType").value = product.type;
+    $("productEdition").value = product.edition || "";
     $("productPrice").value = String(product.price);
     $("productModalTitle").textContent = "商品情報の編集";
     $("productSubmit").textContent = "保存";
@@ -647,7 +649,8 @@ document.addEventListener("click", async (event) => {
     const entry = data.eventCircles.find((item) => item.id === planCircle);
     if (!entry) return;
     $("planProduct").innerHTML = option("", "選択してください") +
-      options(data.products.filter((item) => item.circleId === entry.circleId && !item.deletedAt), (item) => `${item.name} (${yen(item.price)})`) +
+      options(data.products.filter((item) => item.circleId === entry.circleId && !item.deletedAt), (item) =>
+        `${item.name}${editionLabel(item.edition) ? ` · ${editionLabel(item.edition)}` : ""} (${yen(item.price)})`) +
       option("__new", "＋ 新規商品");
     updateNewProductFields();
     modal("planModal");

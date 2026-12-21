@@ -12,6 +12,17 @@ export function parsePrice(value) {
   return price;
 }
 
+export function parseEdition(value) {
+  if (!["", "new", "existing"].includes(value)) throw new Error("新刊・既刊を確認してください");
+  return value;
+}
+
+export function editionLabel(value) {
+  if (value === "new") return "新刊";
+  if (value === "existing") return "既刊";
+  return "";
+}
+
 export function parseLocations(text) {
   return [...new Set(String(text).split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
 }

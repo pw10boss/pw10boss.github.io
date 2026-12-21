@@ -22,6 +22,7 @@ Reportの共通画面処理は `shared/report.mjs` にあり、ラーメン帳�
 コミケ帳は `/comike-log/` に独立したソースを置き、`comike_events`、
 `comike_circles`、`comike_products`、`comike_event_circles`、
 `comike_purchase_plans` を使います。購入予定と履歴はユーザー名ごとに表示します。
+商品の新刊・既刊は商品ごとに保存し、商品一覧から編集できます。従来の商品は未設定として扱います。
 現在の共通アカウントは安全な認証ではないため、ユーザー別表示は
 第三者からのデータ保護を保証しません。新しいコレクションへのアクセスには
 Firestoreのルール設定が必要な場合があります。
