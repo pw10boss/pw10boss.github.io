@@ -25,7 +25,7 @@ export function subscribePlans(userName, onUpdate, onError) {
 }
 
 export async function create(type, data, userName) {
-  const owner = ["circles", "products"].includes(type);
+  const owner = ["events", "circles", "products"].includes(type);
   if (owner && !userName) throw new Error("登録者が確認できません");
   await addDoc(reference(type), {
     ...data,
@@ -48,7 +48,7 @@ export async function update(type, id, data, userName) {
 }
 
 export async function remove(type, id, userName) {
-  if (!["circles", "products"].includes(type) || !userName) throw new Error("削除できません");
+  if (!["events", "circles", "products"].includes(type) || !userName) throw new Error("削除できません");
   const item = doc(reference(type), id);
   await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(item);

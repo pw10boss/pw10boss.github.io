@@ -1,4 +1,4 @@
-import { calculateBudget, escapeHtml as esc, formatDayLocations, locationsForDay, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.7";
+import { calculateBudget, escapeHtml as esc, formatDayLocations, locationsForDay, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.8";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 
 const $ = (id) => document.getElementById(id);
@@ -113,6 +113,12 @@ function setDisabled() {
 }
 
 function render() {
+  if (activeEvent && data.events.some((event) => event.id === activeEvent && event.deletedAt)) {
+    activeEvent = "";
+    activeDay = 0;
+    for (const id of ["eventCircleModal", "planModal", "budgetModal"]) modal(id, false);
+    notify("イベントは一覧から削除されました");
+  }
   setDisabled();
   for (const [tab, id] of [["events", "eventsView"], ["circles", "circlesView"], ["products", "productsView"]]) {
     $(id).hidden = activeTab !== tab || Boolean(activeEvent);
@@ -123,8 +129,12 @@ function render() {
   $("budgetBar").hidden = !showBudget;
   document.body.classList.toggle("event-open", showBudget);
 
-  $("eventsList").innerHTML = data.events.length ? data.events.map((event) => `
-    <article class="card"><h2><button type="button" class="event-title" data-event="${esc(event.id)}">${esc(event.name)}</button></h2><p class="event-list-address">${addressLink(event.address)}</p></article>`).join("")
+  const activeEvents = data.events.filter((event) => !event.deletedAt);
+  $("eventsList").innerHTML = activeEvents.length ? activeEvents.map((event) => `
+    <article class="card event-card">
+      ${canManage(event) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event="${esc(event.id)}" aria-label="${esc(event.name)}を削除" title="イベントを削除">×</button>` : ""}
+      <h2><button type="button" class="event-title" data-event="${esc(event.id)}">${esc(event.name)}</button></h2><p class="event-list-address">${addressLink(event.address)}</p>
+    </article>`).join("")
     : '<p class="muted">イベントはまだ登録されていません。</p>';
   const activeCircles = data.circles.filter((circle) => !circle.deletedAt);
   const activeProducts = data.products.filter((product) => !product.deletedAt);
@@ -407,7 +417,7 @@ attachForm("eventForm", () => {
       dayCount < (eventType === "multi" ? 2 : 1) || dayCount > 10) throw new Error("開催日数を確認してください");
   return store.create("events", {
     name: required("eventName", "イベント名"), address: $("eventLocation").value.trim(), eventType, dayCount
-  });
+  }, session.userName);
 });
 attachForm("circleForm", () => {
   const values = {
@@ -554,6 +564,23 @@ document.addEventListener("click", async (event) => {
     modal("productModal");
     return;
   }
+  if (button.dataset.removeEvent) {
+    if (!requireLogin()) return;
+    const item = data.events.find((entry) => entry.id === button.dataset.removeEvent);
+    if (!item || item.deletedAt || !canManage(item)) return;
+    if (!confirm(`イベント「${item.name}」を一覧から削除しますか？サークルや購入履歴のデータは保持されます。`)) return;
+    button.disabled = true;
+    try {
+      await store.remove("events", item.id, session.userName);
+      notify("イベントを一覧から削除しました");
+    } catch (error) {
+      console.error(error);
+      notify(error.message || "削除できませんでした。通信状況を確認してください");
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
   if (button.dataset.removeCircle || button.dataset.removeProduct) {
     if (!requireLogin()) return;
     const type = button.dataset.removeCircle ? "circles" : "products";
@@ -693,7 +720,7 @@ async function initialize() {
     showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
   }
   try {
-    store = await import("./store.mjs?v=0.1.7");
+    store = await import("./store.mjs?v=0.1.8");
     storeReady = true;
     connectPlans();
     for (const type of types) {

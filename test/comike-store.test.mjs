@@ -106,6 +106,25 @@ test("multi-day additions preserve the existing circle and its ownership", async
   await assert.rejects(store.createEventCircle("e", "c", ["2日目 西B-20a"], null, "Bob", true), /登録済み/);
 });
 
+test("event removal is limited to the creator or ADMIN and keeps related records", async () => {
+  const store = await setup();
+  await assert.rejects(store.create("events", { name: "登録者なし" }), /登録者/);
+  await store.create("events", { name: "イベント" }, "Alice");
+  assert.equal(store.docs.get("comike_events/new1").createdBy, "Alice");
+  await store.createEventCircle("new1", "c", ["1日目"], null, "Alice");
+  await store.createPlan({ eventId: "new1", eventCircleId: "new1__c", circleId: "c", productId: "p", userName: "Alice", price: 600 });
+  await assert.rejects(store.remove("events", "new1", "Bob"), /自分が登録した/);
+  await store.remove("events", "new1", "Alice");
+  assert.ok(store.docs.get("comike_events/new1").deletedAt);
+  assert.ok(store.docs.has("comike_event_circles/new1__c"));
+  assert.ok(store.docs.has("comike_purchase_plans/Alice__new1__new1__c__p"));
+  await assert.rejects(store.remove("events", "new1", "Alice"), /削除できます/);
+  store.docs.set("comike_events/legacy", { name: "登録者不明" });
+  await assert.rejects(store.remove("events", "legacy", "Alice"), /自分が登録した/);
+  await store.remove("events", "legacy", "ADMIN");
+  assert.ok(store.docs.get("comike_events/legacy").deletedAt);
+});
+
 test("creator and ADMIN can hide circles and products, but other users cannot", async () => {
   const store = await setup();
   await store.create("circles", { name: "サークル" }, "Alice");

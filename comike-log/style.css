@@ -10,6 +10,7 @@ button { cursor: pointer; }
 .event-title { padding: 0; border: 0; background: none; color: inherit; text-align: left; font-size: 0.94rem; font-weight: 800; cursor: pointer; }
 .event-title:hover { color: #b45309; text-decoration: underline; }
 .event-list-address { font-size: 0.78rem; }
+.event-card { position: relative; padding-right: 48px; }
 .event-days { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .event-days[hidden] { display: none; }
 .event-days button[aria-pressed="true"] { border-color: #e09f3e; background: #fffbeb; }
