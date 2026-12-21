@@ -48,6 +48,7 @@ test("multi-day participation validates and filters days without confusing day 1
   assert.deepEqual(locationsForDay(locations, 10), ["10日目 西B-20a"]);
   assert.deepEqual(locationsForDay(locations, 3), []);
   assert.throws(() => formatDayLocations([], 2), /参加日/);
+  assert.throws(() => formatDayLocations([{ day: "", location: "東A-10b" }], 2), /開催日数/);
   assert.throws(() => formatDayLocations([{ day: "3", location: "" }], 2), /開催日数/);
   assert.throws(() => formatDayLocations([{ day: "1", location: "" }], 11), /参加日/);
   assert.throws(() => formatDayLocations([{ day: "1", location: "東\n西" }], 2), /1行/);
