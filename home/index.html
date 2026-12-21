@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#1c1917" />
     <title>HOME | My Apps</title>
-    <link rel="stylesheet" href="./style.css?v=2" />
+    <link rel="stylesheet" href="./style.css?v=3" />
   </head>
   <body>
     <header class="shell-header">
@@ -13,7 +13,10 @@
         <span class="brand-mark" aria-hidden="true">H</span>
         <span>MY APPS</span>
       </a>
-      <span class="header-caption">HOME <span class="home-version">v0.1.0（開発中）</span></span>
+      <div class="header-actions">
+        <span class="header-caption">HOME <span class="home-version">v0.2.0（開発中）</span></span>
+        <button type="button" class="account-button" id="openAccountBtn">アカウント</button>
+      </div>
     </header>
 
     <main class="launchpad">
@@ -41,5 +44,30 @@
 
       <p class="launchpad-note">新しいアプリは、ここに追加されます。</p>
     </main>
+    <dialog id="accountDialog" class="account-dialog" aria-labelledby="accountTitle">
+      <div class="account-head">
+        <h2 id="accountTitle">共通アカウント</h2>
+        <button type="button" id="closeAccountBtn" aria-label="閉じる">✕</button>
+      </div>
+      <p id="accountStatus" role="status">アカウント情報を読み込み中です...</p>
+      <p id="accountMessage" class="account-message" role="alert"></p>
+      <form id="loginForm">
+        <label for="loginName">ユーザー名</label>
+        <input id="loginName" autocomplete="username" required />
+        <label for="loginPassword">パスワード（数字4桁）</label>
+        <input id="loginPassword" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="current-password" required />
+        <button type="submit" class="account-primary">ログイン</button>
+      </form>
+      <button type="button" id="logoutBtn" class="account-secondary" hidden>ログアウト</button>
+      <form id="registerForm">
+        <h3>新規登録</h3>
+        <label for="newName">ユーザー名（半角英数字）</label>
+        <input id="newName" pattern="[A-Za-z0-9]+" autocomplete="username" required />
+        <label for="newPassword">パスワード（数字4桁）</label>
+        <input id="newPassword" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" required />
+        <button type="submit" class="account-primary" id="registerBtn">登録してログイン</button>
+      </form>
+    </dialog>
+    <script type="module" src="./account.js?v=1"></script>
   </body>
 </html>
