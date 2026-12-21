@@ -2,6 +2,7 @@ import { compressAvatarImage } from "./avatar.mjs";
 
 const $ = (id) => document.getElementById(id);
 let account;
+let report;
 let usersReady = false;
 let accountError = "";
 let registerPending = false;
@@ -42,6 +43,9 @@ function renderAccount() {
   }
   const { state, isGuestUser } = account;
   const guest = isGuestUser();
+  $("openBugReportsBtn").disabled = guest || !usersReady || !report;
+  $("openBugReportsBtn").title = guest ? "ログインすると利用できます" : "Report";
+  report?.refreshSession();
   $("openAccountBtn").textContent = guest ? "ゲスト" : state.activeUserName;
   $("accountStatus").textContent = accountError || (usersReady
     ? guest ? "ゲストとして利用中です。" : `${state.activeUserName} でログイン中です。`
@@ -166,12 +170,36 @@ $("registerForm").addEventListener("submit", async (event) => {
 
 async function initializeAccounts() {
   try {
-    const [stateModule, firebaseModule, helpers] = await Promise.all([
-      import("/ramen-log/js/state.js?v=1.5.2"),
-      import("/ramen-log/js/firebase.js?v=1.5.2"),
-      import("/ramen-log/js/account-helpers.mjs")
+    const [stateModule, firebaseModule, reportModule] = await Promise.all([
+      import("./account-state.mjs?v=0.3.0"),
+      import("./firebase.mjs?v=0.3.0"),
+      import("../shared/report.mjs?v=0.3.0")
     ]);
-    account = { ...stateModule, ...firebaseModule, ...helpers };
+    account = { ...stateModule, ...firebaseModule };
+    report = reportModule.initReport({
+      appId: "home", appVersion: "v0.3.0",
+      getUser: () => account.state.activeUserName,
+      isGuest: () => account.isGuestUser() || !usersReady,
+      isAdmin: () => usersReady && account.state.activeUserName === account.MASTER_NAME,
+      create: account.createBugReport,
+      setStatus: account.setBugReportStatus,
+      open: () => $("bugReportsModal").classList.add("open"),
+      close: () => $("bugReportsModal").classList.remove("open"),
+      notify: (message) => { $("reportMessage").textContent = message; },
+      sync: () => {}
+    });
+    $("openBugReportsBtn").addEventListener("click", () => {
+      $("reportMessage").textContent = "";
+      report.open();
+    });
+    $("closeBugReportsBtn").addEventListener("click", () => $("bugReportsModal").classList.remove("open"));
+    $("bugReportsModal").addEventListener("click", (event) => {
+      if (event.target === $("bugReportsModal")) $("bugReportsModal").classList.remove("open");
+    });
+    account.subscribeBugReports((reports) => report.setReports(reports), (error) => {
+      console.error(error);
+      $("reportLoadError").textContent = "報告一覧を取得できませんでした。再読み込みしてください。";
+    });
     account.state.activeUserName = account.loadActiveUserName();
     window.addEventListener("storage", (event) => {
       if (event.key !== account.ACTIVE_USER_STORAGE_KEY && event.key !== null) return;

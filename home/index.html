@@ -5,16 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#1c1917" />
     <title>HOME | My Apps</title>
-    <link rel="stylesheet" href="./style.css?v=4" />
+    <link rel="stylesheet" href="./style.css?v=5" />
   </head>
   <body>
     <header class="shell-header">
-      <a class="home-brand" href="/home/" aria-label="HOME">
-        <span class="brand-mark" aria-hidden="true">H</span>
-        <span>MY APPS</span>
-      </a>
+      <div class="brand-area">
+        <a class="home-brand" href="/home/" aria-label="HOME">
+          <span class="brand-mark" aria-hidden="true">H</span>
+          <span>HOME</span>
+        </a>
+        <span class="home-version">v0.3.0（開発中）</span>
+      </div>
       <div class="header-actions">
-        <span class="header-caption">HOME <span class="home-version">v0.2.1（開発中）</span></span>
+        <button type="button" class="report-button" id="openBugReportsBtn" disabled title="ログインすると利用できます">Report</button>
         <button type="button" class="account-button" id="openAccountBtn">アカウント</button>
       </div>
     </header>
@@ -44,6 +47,36 @@
 
       <p class="launchpad-note">新しいアプリは、ここに追加されます。</p>
     </main>
+    <div id="bugReportsModal" class="modal-backdrop">
+      <section class="modal bug-reports-modal" role="dialog" aria-modal="true" aria-labelledby="bugReportsTitle">
+        <div class="modal-head">
+          <h2 class="modal-title" id="bugReportsTitle">Report</h2>
+          <button type="button" class="btn-ghost" id="closeBugReportsBtn" aria-label="閉じる">✕</button>
+        </div>
+        <p id="reportMessage" role="status"></p>
+        <p id="reportLoadError" role="alert"></p>
+        <div class="bug-report-tabs" id="bugReportTabs" role="tablist" aria-label="Report">
+          <button type="button" class="bug-report-tab" id="bugReportFormTab" data-report-tab="form" role="tab" aria-selected="true" aria-controls="bugReportFormPanel">レポート</button>
+          <button type="button" class="bug-report-tab" id="bugReportListTab" data-report-tab="list" role="tab" aria-selected="false" aria-controls="bugReportListPanel" tabindex="-1">報告一覧</button>
+        </div>
+        <section id="bugReportFormPanel" class="bug-report-tab-panel" role="tabpanel" aria-labelledby="bugReportFormTab" tabindex="0">
+          <form id="bugReportForm">
+            <div class="field"><label for="bugReportTitle">タイトル *</label><input type="text" id="bugReportTitle" maxlength="120" required placeholder="例: アプリが表示されない" /></div>
+            <div class="field"><label for="bugReportDescription">内容 *</label><textarea id="bugReportDescription" maxlength="3000" required placeholder="起きたことを教えてください"></textarea></div>
+            <div class="field"><label for="bugReportSteps">再現手順（任意）</label><textarea id="bugReportSteps" maxlength="2000" placeholder="1. ...&#10;2. ..."></textarea></div>
+            <div class="field"><label for="bugReportExpected">期待した動作（任意）</label><textarea id="bugReportExpected" maxlength="2000" placeholder="本来どうなると思ったか"></textarea></div>
+            <div class="modal-foot"><button type="submit" class="btn-danger-solid" id="submitBugReportBtn">送信</button></div>
+          </form>
+        </section>
+        <section id="bugReportListPanel" class="bug-report-tab-panel" role="tabpanel" aria-labelledby="bugReportListTab" tabindex="0" hidden>
+          <section class="bug-report-list-section" aria-labelledby="bugReportListTitle">
+            <h3 id="bugReportListTitle">報告一覧 <span id="bugReportCount"></span></h3>
+            <div class="field"><label for="bugReportAppFilter">アプリで絞り込み</label><select id="bugReportAppFilter"><option value="">すべてのアプリ</option></select></div>
+            <div id="bugReportList" class="bug-report-list" aria-live="polite"></div>
+          </section>
+        </section>
+      </section>
+    </div>
     <dialog id="accountDialog" class="account-dialog" aria-labelledby="accountTitle">
       <div class="account-head">
         <h2 id="accountTitle">共通アカウント</h2>
@@ -84,6 +117,6 @@
         </div>
       </form>
     </dialog>
-    <script type="module" src="./account.js?v=2"></script>
+    <script type="module" src="./account.js?v=3"></script>
   </body>
 </html>

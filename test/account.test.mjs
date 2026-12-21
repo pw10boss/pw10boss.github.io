@@ -9,6 +9,7 @@ async function setup({ failImport = false, compressAvatarImage = async () => "da
     if (!elements.has(id)) {
       elements.set(id, {
         value: "", textContent: "", hidden: false, disabled: false, handlers: {},
+        classList: { add() {}, remove() {} },
         addEventListener(type, handler) { this.handlers[type] = handler; },
         reset() {}, showModal() {}, close() {}, replaceChildren(child) { this.child = child; }
       });
@@ -33,6 +34,7 @@ async function setup({ failImport = false, compressAvatarImage = async () => "da
   };
   const firebaseModule = {
     subscribeUsers(options) { subscription = options; },
+    subscribeBugReports() {},
     async createUserDoc(id, payload) { writes.push({ id, payload }); }
   };
   const helpersModule = {
@@ -41,13 +43,16 @@ async function setup({ failImport = false, compressAvatarImage = async () => "da
   };
   const source = (await readFile(new URL("../home/account.js", import.meta.url), "utf8"))
     .replace('import { compressAvatarImage } from "./avatar.mjs";', "")
-    .replace('import("/ramen-log/js/state.js?v=1.5.2")', failImport ? "Promise.reject(new Error('offline'))" : "Promise.resolve(mockState)")
-    .replace('import("/ramen-log/js/firebase.js?v=1.5.2")', "Promise.resolve(mockFirebase)")
-    .replace('import("/ramen-log/js/account-helpers.mjs")', "Promise.resolve(mockHelpers)");
+    .replace('import("./account-state.mjs?v=0.3.0")', failImport ? "Promise.reject(new Error('offline'))" : "Promise.resolve(mockState)")
+    .replace('import("./firebase.mjs?v=0.3.0")', "Promise.resolve(mockFirebase)")
+    .replace('import("../shared/report.mjs?v=0.3.0")', "Promise.resolve(mockReport)");
+  Object.assign(stateModule, helpersModule);
   vm.runInNewContext(source, {
     document: { getElementById: element, createElement: () => ({}) },
     window: { addEventListener(type, handler) { windowHandlers[type] = handler; } },
-    mockState: stateModule, mockFirebase: firebaseModule, mockHelpers: helpersModule, compressAvatarImage,
+    mockState: stateModule, mockFirebase: firebaseModule,
+    mockReport: { initReport: () => ({ open() {}, setReports() {}, refreshSession() {} }) },
+    compressAvatarImage,
     console: { error() {} }
   });
   await new Promise((resolve) => setImmediate(resolve));
