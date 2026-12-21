@@ -1,0 +1,201 @@
+:root {
+  color-scheme: light;
+  --background: #f4f5f6;
+  --surface: #fff;
+  --ink: #1c1917;
+  --muted: #6b645e;
+  --line: #dedede;
+  --accent: #c83e2b;
+  --shadow: 0 2px 8px rgb(0 0 0 / 8%);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background: var(--background);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+}
+
+.shell-header {
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px max(20px, calc((100vw - 1120px) / 2));
+  background: #1c1917;
+  color: #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 16%);
+}
+
+.home-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  font-size: 0.9rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-decoration: none;
+}
+
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 1rem;
+  letter-spacing: 0;
+}
+
+.header-caption {
+  color: #d6d3d1;
+  font-size: 0.82rem;
+}
+
+.launchpad {
+  width: min(100% - 32px, 1040px);
+  margin: 0 auto;
+  padding: clamp(44px, 9vh, 88px) 0 40px;
+}
+
+.welcome {
+  margin-bottom: 32px;
+  text-align: center;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(1.8rem, 5vw, 2.4rem);
+  letter-spacing: -0.035em;
+}
+
+.welcome > p:last-child {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+
+.app-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 300px));
+  justify-content: center;
+  gap: 20px;
+}
+
+.app-card {
+  min-height: 248px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  text-align: left;
+  text-decoration: none;
+}
+
+a.app-card {
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+a.app-card:hover,
+a.app-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: rgb(200 62 43 / 55%);
+  box-shadow: 0 10px 24px rgb(28 25 23 / 12%);
+}
+
+a.app-card:focus-visible {
+  outline: 3px solid rgb(200 62 43 / 30%);
+  outline-offset: 3px;
+}
+
+.app-icon {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 20px;
+  border-radius: 14px;
+  background: #fff1ed;
+  font-size: 1.85rem;
+}
+
+.coming-soon .app-icon {
+  background: #fef3c7;
+}
+
+.app-name {
+  font-size: 1.12rem;
+  font-weight: 800;
+}
+
+.app-description {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.app-action {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 22px;
+  color: var(--accent);
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.coming-soon {
+  background: #f8f8f7;
+  color: #78716c;
+}
+
+.coming-soon .app-action {
+  color: #78716c;
+}
+
+.launchpad-note {
+  margin: 30px 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+@media (max-width: 480px) {
+  .shell-header {
+    min-height: 56px;
+  }
+
+  .launchpad {
+    padding-top: 40px;
+  }
+
+  .app-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .app-card {
+    min-height: 220px;
+  }
+}
