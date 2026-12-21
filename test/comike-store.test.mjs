@@ -93,6 +93,19 @@ test("only the event-circle creator or ADMIN can remove it, and removed entries 
   assert.ok(store.docs.get("comike_event_circles/legacy").deletedAt);
 });
 
+test("multi-day additions preserve the existing circle and its ownership", async () => {
+  const store = await setup();
+  await store.createEventCircle("e", "c", ["1日目 東A-10b"], null, "Alice", true);
+  await store.createPlan({ eventId: "e", eventCircleId: "e__c", circleId: "c", productId: "p", userName: "Alice", price: 600 });
+  await store.setPlanStatus("Alice__e__e__c__p", "bought");
+  await store.createEventCircle("e", "c", ["2日目 西B-20a"], null, "Bob", true);
+  const entry = store.docs.get("comike_event_circles/e__c");
+  assert.deepEqual(Array.from(entry.locations), ["1日目 東A-10b", "2日目 西B-20a"]);
+  assert.equal(entry.createdBy, "Alice");
+  assert.equal(store.docs.get("comike_purchase_plans/Alice__e__e__c__p").status, "bought");
+  await assert.rejects(store.createEventCircle("e", "c", ["2日目 西B-20a"], null, "Bob", true), /登録済み/);
+});
+
 test("creator and ADMIN can hide circles and products, but other users cannot", async () => {
   const store = await setup();
   await store.create("circles", { name: "サークル" }, "Alice");

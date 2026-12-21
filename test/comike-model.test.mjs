@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBudget, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+import { calculateBudget, formatDayLocations, locationsForDay, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
 
 test("sums exact change per circle, not after combining the totals", () => {
   const result = calculateBudget([
@@ -34,4 +34,21 @@ test("circle names can repeat when their authors differ", () => {
   assert.equal(sameCircleIdentity(circle, { name: "星空サークル", author: "作者B" }), false);
   assert.equal(sameCircleIdentity(circle, { name: " 星空サークル ", author: "作者A" }), true);
   assert.equal(sameCircleIdentity({ name: "Circle", author: "Writer" }, { name: "circle", author: "writer" }), true);
+});
+
+test("multi-day participation validates and filters days without confusing day 1 and day 10", () => {
+  const locations = formatDayLocations([
+    { day: "1", location: " 東A-10b " },
+    { day: "10", location: "西B-20a" },
+    { day: "1", location: "東A-10b" },
+    { day: "2", location: "" }
+  ], 10);
+  assert.deepEqual(locations, ["1日目 東A-10b", "10日目 西B-20a", "2日目"]);
+  assert.deepEqual(locationsForDay(locations, 1), ["1日目 東A-10b"]);
+  assert.deepEqual(locationsForDay(locations, 10), ["10日目 西B-20a"]);
+  assert.deepEqual(locationsForDay(locations, 3), []);
+  assert.throws(() => formatDayLocations([], 2), /参加日/);
+  assert.throws(() => formatDayLocations([{ day: "3", location: "" }], 2), /開催日数/);
+  assert.throws(() => formatDayLocations([{ day: "1", location: "" }], 11), /参加日/);
+  assert.throws(() => formatDayLocations([{ day: "1", location: "東\n西" }], 2), /1行/);
 });

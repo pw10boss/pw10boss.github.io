@@ -16,6 +16,26 @@ export function parseLocations(text) {
   return [...new Set(String(text).split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
 }
 
+export function formatDayLocations(rows, dayCount) {
+  if (!Number.isInteger(dayCount) || dayCount < 2 || dayCount > 10 || !rows.length) {
+    throw new Error("参加日を選択してください");
+  }
+  return [...new Set(rows.map(({ day, location }) => {
+    const number = Number(day);
+    if (!Number.isInteger(number) || number < 1 || number > dayCount) throw new Error("開催日数内の参加日を選択してください");
+    const value = String(location).trim();
+    if (/[\r\n]/.test(value)) throw new Error("配置は1行で入力してください");
+    return `${number}日目${value ? ` ${value}` : ""}`;
+  }))];
+}
+
+export function locationsForDay(locations, day) {
+  return (locations || []).filter((location) => {
+    const match = String(location).normalize("NFKC").match(/^\s*(\d{1,2})日目(?:\s|$)/);
+    return match && Number(match[1]) === day;
+  });
+}
+
 function normalizeCircleLabel(value) {
   return String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }

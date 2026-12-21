@@ -60,7 +60,7 @@ export async function remove(type, id, userName) {
   });
 }
 
-export async function createEventCircle(eventId, circleId, locations, newCircle, userName) {
+export async function createEventCircle(eventId, circleId, locations, newCircle, userName, mergeLocations = false) {
   if (!userName) throw new Error("登録者が確認できません");
   let newRef;
   if (newCircle) {
@@ -71,7 +71,14 @@ export async function createEventCircle(eventId, circleId, locations, newCircle,
   const eventCircle = doc(reference("eventCircles"), id);
   await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(eventCircle);
-    if (snapshot.exists() && !snapshot.data().deletedAt) throw new Error("このサークルはイベントに登録済みです");
+    if (snapshot.exists() && !snapshot.data().deletedAt) {
+      if (!mergeLocations) throw new Error("このサークルはイベントに登録済みです");
+      const previous = snapshot.data().locations || [];
+      const combined = [...new Set([...previous, ...locations])];
+      if (combined.length === previous.length) throw new Error("この参加日・配置は登録済みです");
+      transaction.update(eventCircle, { locations: combined, updatedAt: serverTimestamp() });
+      return;
+    }
     if (newRef) transaction.set(newRef, { ...newCircle, createdBy: userName, createdAt: serverTimestamp() });
     const entry = {
       eventId, circleId, locations, createdBy: userName, deletedAt: null, updatedAt: serverTimestamp()
