@@ -10,7 +10,7 @@ async function setup() {
   const source = (await readFile(new URL("../comike-log/store.mjs", import.meta.url), "utf8"))
     .replace(/import\s+\{[\s\S]*?\}\s+from\s+"https:[^"]+";\s*/g, "")
     .replace('import { db } from "/home/firebase.mjs?v=0.3.2";', "")
-    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, removePlan, subscribePlans, setPlanStatus };";
+    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, removeEventCircle, removePlan, subscribePlans, setPlanStatus };";
   const context = {
     db: {},
     collection: (_db, name) => ({ name }),
@@ -70,8 +70,27 @@ test("new circles and event participation are saved together without duplicates"
   assert.equal(store.docs.get("comike_circles/new1").name, "サークル");
   assert.equal(store.docs.get("comike_circles/new1").createdBy, "Alice");
   assert.equal(store.docs.get("comike_event_circles/e__new1").locations.length, 2);
-  await assert.rejects(store.createEventCircle("e", "new1", [], null), /登録済み/);
+  assert.equal(store.docs.get("comike_event_circles/e__new1").createdBy, "Alice");
+  await assert.rejects(store.createEventCircle("e", "new1", [], null, "Alice"), /登録済み/);
   assert.equal(store.docs.get("comike_event_circles/e__new1").locations.length, 2);
+});
+
+test("only the event-circle creator or ADMIN can remove it, and removed entries can be re-added", async () => {
+  const store = await setup();
+  await store.createEventCircle("e", "c1", ["1日目"], null, "Alice");
+  const eventCircle = store.docs.get("comike_event_circles/e__c1");
+  assert.equal(eventCircle.createdBy, "Alice");
+  await assert.rejects(store.removeEventCircle("e__c1", "Bob"), /追加したユーザーまたはADMIN/);
+  await store.removeEventCircle("e__c1", "Alice");
+  assert.ok(store.docs.get("comike_event_circles/e__c1").deletedAt);
+  await store.createEventCircle("e", "c1", ["2日目"], null, "Bob");
+  assert.equal(store.docs.get("comike_event_circles/e__c1").createdBy, "Bob");
+  assert.equal(store.docs.get("comike_event_circles/e__c1").deletedAt, null);
+  assert.deepEqual(store.docs.get("comike_event_circles/e__c1").locations, ["2日目"]);
+  store.docs.set("comike_event_circles/legacy", { eventId: "e", circleId: "old" });
+  await assert.rejects(store.removeEventCircle("legacy", "Alice"), /追加したユーザーまたはADMIN/);
+  await store.removeEventCircle("legacy", "ADMIN");
+  assert.ok(store.docs.get("comike_event_circles/legacy").deletedAt);
 });
 
 test("creator and ADMIN can hide circles and products, but other users cannot", async () => {
