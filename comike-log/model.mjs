@@ -16,6 +16,15 @@ export function parseLocations(text) {
   return [...new Set(String(text).split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
 }
 
+function normalizeCircleLabel(value) {
+  return String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function sameCircleIdentity(first, second) {
+  return normalizeCircleLabel(first.name) === normalizeCircleLabel(second.name) &&
+    normalizeCircleLabel(first.author) === normalizeCircleLabel(second.author);
+}
+
 export function calculateBudget(plans) {
   const circles = new Map();
   let total = 0;

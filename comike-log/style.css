@@ -45,6 +45,9 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .circle-card-head { display: flex; align-items: center; gap: 12px; }
 .circle-card-head .circle-avatar-image { width: 56px; height: 56px; flex-basis: 56px; font-size: 1.1rem; }
 .circle-card-head h2 { margin: 0 0 3px; }
+.event-circle-card { position: relative; }
+.event-circle-card .circle-card-head { padding-right: 36px; }
+.event-circle-remove { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 1px solid #fecdd3; border-radius: 50%; background: #fff1f2; color: #be123c; font-size: 1.2rem; font-weight: 700; line-height: 1; }
 .circle-card-details { min-width: 0; }
 .field textarea { min-height: 72px; resize: vertical; }
 .bottom-nav { position: fixed; z-index: 20; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; background: #fff; border-top: 1px solid #e5dfd7; padding-bottom: env(safe-area-inset-bottom); }

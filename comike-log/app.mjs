@@ -1,4 +1,4 @@
-import { calculateBudget, escapeHtml as esc, parseLocations, parsePrice, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.4";
+import { calculateBudget, escapeHtml as esc, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.5";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 
 const $ = (id) => document.getElementById(id);
@@ -34,6 +34,12 @@ function isAdmin() {
 
 function canManage(item) {
   return isSignedIn() && (isAdmin() || item.createdBy === session.userName);
+}
+
+function assertUniqueCircle(circle, ignoreId = "") {
+  const duplicate = data.circles.some((item) =>
+    !item.deletedAt && item.id !== ignoreId && sameCircleIdentity(item, circle));
+  if (duplicate) throw new Error("同じサークル名と作者名のサークルがすでに登録されています");
 }
 
 function notify(message) {
@@ -156,11 +162,11 @@ function render() {
   $("eventCirclesList").innerHTML = eventCircles.length ? eventCircles.map((entry) => {
     const circle = data.circles.find((item) => item.id === entry.circleId);
     const circlePlans = plans.filter((item) => item.eventCircleId === entry.id);
-    return `<article class="card">
+    return `<article class="card event-circle-card">
+      ${isSignedIn() && (isAdmin() || entry.createdBy === session.userName) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event-circle="${esc(entry.id)}" aria-label="イベントから削除" title="イベントから削除">×</button>` : ""}
       <div class="circle-card-head">${circleAvatarHtml(circle)}<div class="circle-card-details"><h2>${esc(circle?.name || "不明なサークル")}</h2><p class="muted">作者: ${esc(circle?.author || "未登録")} ${xLink(circle?.xUrl)}</p></div></div>
       <div>${(entry.locations || []).map((location) => `<span class="tag">${esc(location)}</span>`).join("") || '<span class="muted">配置未登録</span>'}</div>
       <div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-locations="${esc(entry.id)}">配置を編集</button>
-      ${isSignedIn() && (isAdmin() || entry.createdBy === session.userName) ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-event-circle="${esc(entry.id)}">イベントから削除</button>` : ""}
       <button type="button" class="btn-primary requires-login" data-add-plan="${esc(entry.id)}">＋ 買いたい商品</button></div>
       ${!isSignedIn() ? '<p class="muted">ログインすると購入予定を利用できます。</p>' : !plansReady ? '<p class="muted">購入予定を読み込み中です...</p>' : circlePlans.length ? circlePlans.map((plan) => {
         const product = productById(plan.productId);
@@ -358,6 +364,7 @@ attachForm("circleForm", () => {
     name: required("circleName", "サークル名"), author: $("circleAuthor").value.trim(),
     avatar: avatarStates.circle.data, xUrl: xUrl("circleX")
   };
+  assertUniqueCircle(values, editingCircleRecord);
   return editingCircleRecord
     ? store.update("circles", editingCircleRecord, values, session.userName)
     : store.create("circles", values, session.userName);
@@ -380,6 +387,7 @@ attachForm("eventCircleForm", () => {
     name: required("eventNewCircleName", "サークル名"), author: $("eventNewCircleAuthor").value.trim(),
     xUrl: xUrl("eventNewCircleX"), avatar: avatarStates.eventCircle.data
   } : null;
+  if (newCircle) assertUniqueCircle(newCircle);
   $("eventCircleSelectionError").hidden = true;
   return store.createEventCircle(activeEvent, circleId, locations, newCircle, session.userName);
 });
@@ -612,7 +620,7 @@ async function initialize() {
     showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
   }
   try {
-    store = await import("./store.mjs?v=0.1.4");
+    store = await import("./store.mjs?v=0.1.5");
     storeReady = true;
     connectPlans();
     for (const type of types) {
