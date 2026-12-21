@@ -84,9 +84,13 @@ function ownPlans() {
   return isSignedIn() && plansReady ? data.plans : [];
 }
 
-function xLink(value) {
-  const url = safeExternalUrl(value);
-  return url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">X ↗</a>` : "";
+function authorHtml(circle) {
+  const author = circle?.author?.trim() || "";
+  const url = safeExternalUrl(circle?.xUrl);
+  const name = esc(author || "未登録");
+  if (!url) return `作者: ${name}`;
+  const link = `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(author || "作者")}のXを開く">${author ? name : "X"} ↗</a>`;
+  return author ? `作者: ${link}` : `作者: ${name} · ${link}`;
 }
 
 function addressLink(value) {
@@ -140,7 +144,7 @@ function render() {
   const activeCircles = data.circles.filter((circle) => !circle.deletedAt);
   const activeProducts = data.products.filter((product) => !product.deletedAt);
   $("circlesList").innerHTML = activeCircles.length ? activeCircles.map((circle) => `
-    <article class="card"><div class="circle-card-head">${circleAvatarHtml(circle, "circle-avatar-image")}<div class="circle-card-details"><h2>${esc(circle.name)}</h2><p class="muted">作者: ${esc(circle.author || "未登録")}</p>${xLink(circle.xUrl)}</div></div>
+    <article class="card"><div class="circle-card-head">${circleAvatarHtml(circle, "circle-avatar-image")}<div class="circle-card-details"><h2>${esc(circle.name)}</h2><p class="muted">${authorHtml(circle)}</p></div></div>
       ${canManage(circle) ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-circle="${esc(circle.id)}">編集</button>
       ${(isAdmin() || circle.createdBy === session.userName) ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-circle="${esc(circle.id)}">削除</button>` : ""}</div>` : ""}
     </article>`).join("")
@@ -188,7 +192,7 @@ function render() {
     const circlePlans = plans.filter((item) => item.eventCircleId === entry.id);
     return `<article class="card event-circle-card">
       ${isSignedIn() && (isAdmin() || entry.createdBy === session.userName) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event-circle="${esc(entry.id)}" aria-label="イベントから削除" title="イベントから削除">${removeIcon}</button>` : ""}
-      <div class="circle-card-head">${circleAvatarHtml(circle)}<div class="circle-card-details"><h2>${esc(circle?.name || "不明なサークル")}</h2><p class="muted">作者: ${esc(circle?.author || "未登録")} ${xLink(circle?.xUrl)}</p></div></div>
+      <div class="circle-card-head">${circleAvatarHtml(circle)}<div class="circle-card-details"><h2>${esc(circle?.name || "不明なサークル")}</h2><p class="muted">${authorHtml(circle)}</p></div></div>
       <div>${(multiDay ? locationsForDay(entry.locations, activeDay) : (entry.locations || [])).map((location) => `<span class="tag">${esc(location)}</span>`).join("") || '<span class="muted">配置未登録</span>'}</div>
       <div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-locations="${esc(entry.id)}">配置を編集</button>
       <button type="button" class="btn-primary requires-login" data-add-plan="${esc(entry.id)}">＋ 買いたい商品</button></div>
