@@ -11,6 +11,7 @@ button { cursor: pointer; }
 .event-title:hover { color: #b45309; text-decoration: underline; }
 .event-list-address { font-size: 0.78rem; }
 .event-card { position: relative; padding-right: 48px; }
+.event-card.event-ended { background: #e8e8e8; border-color: #d3d3d3; }
 .event-days { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .event-days[hidden] { display: none; }
 .event-days button[aria-pressed="true"] { border-color: #e09f3e; background: #fffbeb; }
@@ -35,6 +36,9 @@ button { cursor: pointer; }
 .edition-new { color: #166534; border-color: #16a34a; background: #dcfce7; }
 .edition-existing { color: #1e40af; border-color: #2563eb; background: #dbeafe; }
 .plan { padding: 10px 0; border-top: 1px solid #e5dfd7; }
+.plan-toggle { margin: 12px 0 6px; padding: 4px 0; border: 0; background: none; color: #57534e; font-weight: 700; text-align: left; }
+.circle-plans[hidden] { display: none; }
+.circle-complete { color: #15803d; }
 .plan-title { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; }
 .plan-title strong { font-size: 1.06rem; }
 .badge { border-radius: 6px; padding: 3px 6px; font-size: 0.75rem; font-weight: 700; background: #f5f0e8; }

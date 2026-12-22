@@ -1,10 +1,11 @@
-import { calculateBudget, compareNames, compareNewFirst, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.24";
+import { calculateBudget, compareEventDates, compareNames, compareNewFirst, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.25";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 import { compressMemoImage } from "./memo-image.mjs?v=0.1.21";
 
 const $ = (id) => document.getElementById(id);
 const removeIcon = '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>';
 const data = { events: [], circles: [], products: [], eventCircles: [], plans: [], memos: [] };
+const collapsedPlans = new Set();
 let store;
 let session = { userName: "ゲスト", ready: false };
 let activeEvent = "";
@@ -169,9 +170,9 @@ function render() {
   $("budgetBar").hidden = !showBudget;
   document.body.classList.toggle("event-open", showBudget);
 
-  const activeEvents = data.events.filter((event) => !event.deletedAt);
+  const activeEvents = data.events.filter((event) => !event.deletedAt).sort(compareEventDates);
   $("eventsList").innerHTML = activeEvents.length ? activeEvents.map((event) => `
-    <article class="card event-card">
+    <article class="card event-card${eventDatePassed(event.endDate) || (!event.endDate && isSignedIn() && event.completedBy?.[session.userName]) ? " event-ended" : ""}">
       ${canManage(event) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event="${esc(event.id)}" aria-label="${esc(event.name)}を削除" title="イベントを削除">${removeIcon}</button>` : ""}
       <h2><button type="button" class="event-title" data-event="${esc(event.id)}">${esc(event.name)}</button></h2><p class="event-list-address">${addressLink(event.address)}</p>
       <p class="muted">${event.startDate ? esc(event.startDate + (event.endDate && event.endDate !== event.startDate ? ` 〜 ${event.endDate}` : "")) : "開催日未設定"}${isSignedIn() && event.completedBy?.[session.userName] ? " · 終了処理済み" : ""}</p>
@@ -238,14 +239,18 @@ function render() {
     : eventCircles;
   $("eventCirclesList").innerHTML = visibleCircles.length ? visibleCircles.map((entry) => {
     const circle = data.circles.find((item) => item.id === entry.circleId);
+    const allCirclePlans = ownPlans().filter((item) => item.eventId === activeEvent && item.eventCircleId === entry.id);
     const circlePlans = plans.filter((item) => item.eventCircleId === entry.id)
       .sort((first, second) => compareNewFirst(productById(first.productId), productById(second.productId)));
+    const expanded = !collapsedPlans.has(entry.id);
     return `<article class="card event-circle-card">
       ${isSignedIn() && (isAdmin() || entry.createdBy === session.userName) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event-circle="${esc(entry.id)}" aria-label="イベントから削除" title="イベントから削除">${removeIcon}</button>` : ""}
-      <div class="circle-card-head">${circleAvatarHtml(circle)}<div class="circle-card-details"><h2>${esc(circle?.name || "不明なサークル")}</h2><p class="muted">${authorHtml(circle)}</p></div></div>
+      <div class="circle-card-head">${circleAvatarHtml(circle)}<div class="circle-card-details"><h2>${esc(circle?.name || "不明なサークル")}${plansComplete(allCirclePlans) ? ' <span class="circle-complete" role="img" aria-label="購入予定はすべて購入済みまたは完売">✔</span>' : ""}</h2><p class="muted">${authorHtml(circle)}</p></div></div>
       <div>${(multiDay ? locationsForDay(entry.locations, activeDay) : (entry.locations || [])).map((location) => `<span class="tag">${esc(location)}</span>`).join("") || '<span class="muted">配置未登録</span>'}</div>
       <div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-locations="${esc(entry.id)}">配置を編集</button>
       <button type="button" class="btn-primary requires-login" data-add-plan="${esc(entry.id)}">＋ 買いたい商品</button></div>
+      <button type="button" class="plan-toggle" data-toggle-plans="${esc(entry.id)}" aria-expanded="${expanded}">購入予定 ${expanded ? "▲ 閉じる" : "▼ 開く"}</button>
+      <div class="circle-plans"${expanded ? "" : " hidden"}>
       ${!isSignedIn() ? '<p class="muted">ログインすると購入予定を利用できます。</p>' : !plansReady ? '<p class="muted">購入予定を読み込み中です...</p>' : circlePlans.length ? circlePlans.map((plan) => {
         const product = productById(plan.productId);
         const status = plan.status === "bought" ? "購入済み" : plan.status === "soldout" ? "完売" : "未購入";
@@ -254,6 +259,7 @@ function render() {
           ${plan.status !== "bought" ? `<button class="btn-secondary requires-login plan-soldout" type="button" data-plan-status="${esc(plan.id)}" data-status="${plan.status === "soldout" ? "planned" : "soldout"}" aria-pressed="${plan.status === "soldout"}" ${plan.status === "soldout" ? 'title="押すと完売を取り消します"' : ""}>完売</button>` : ""}
           ${plan.status === "planned" ? `<button class="btn-ghost requires-login" type="button" data-remove-plan="${esc(plan.id)}">予定から外す</button>` : ""}</div></div>`;
       }).join("") : '<p class="muted">購入予定はありません。</p>'}
+      </div>
     </article>`;
   }).join("") : '<p class="muted">サークルはまだ追加されていません。</p>';
   setDisabled();
@@ -637,6 +643,7 @@ document.addEventListener("click", async (event) => {
   }
   if (button.dataset.close) { modal(button.dataset.close, false); return; }
   if (button.dataset.tab) {
+    collapsedPlans.clear();
     activeTab = button.dataset.tab;
     activeEvent = "";
     activeCircle = "";
@@ -644,7 +651,7 @@ document.addEventListener("click", async (event) => {
     render();
     return;
   }
-  if (button.id === "backEvents") { activeEvent = ""; activeDay = 0; render(); return; }
+  if (button.id === "backEvents") { collapsedPlans.clear(); activeEvent = ""; activeDay = 0; render(); return; }
   if (button.id === "backCircles") { activeCircle = ""; render(); return; }
   if (button.dataset.circle) {
     if (!data.circles.some((circle) => circle.id === button.dataset.circle && !circle.deletedAt)) return;
@@ -652,8 +659,18 @@ document.addEventListener("click", async (event) => {
     render();
     return;
   }
-  if (button.dataset.event) { activeEvent = button.dataset.event; activeDay = 0; activeTab = "events"; render(); return; }
+  if (button.dataset.event) { collapsedPlans.clear(); activeEvent = button.dataset.event; activeDay = 0; activeTab = "events"; render(); return; }
   if (button.dataset.eventDay) { activeDay = Number(button.dataset.eventDay); render(); return; }
+  if (button.dataset.togglePlans) {
+    const id = button.dataset.togglePlans;
+    const expanded = button.getAttribute("aria-expanded") !== "true";
+    if (expanded) collapsedPlans.delete(id);
+    else collapsedPlans.add(id);
+    button.setAttribute("aria-expanded", String(expanded));
+    button.textContent = `購入予定 ${expanded ? "▲ 閉じる" : "▼ 開く"}`;
+    button.nextElementSibling.hidden = !expanded;
+    return;
+  }
   if (button.dataset.editEvent) {
     if (!requireLogin()) return;
     const item = data.events.find((event) => event.id === button.dataset.editEvent && !event.deletedAt);
@@ -994,6 +1011,7 @@ function connectPlans() {
 function connectPersonalData() {
   const next = isSignedIn() && store ? session.userName : "";
   if (next === personalUser) return;
+  collapsedPlans.clear();
   personalUser = next;
   activeCircle = "";
   editingMemoRecord = "";

@@ -27,6 +27,22 @@ export function compareNewFirst(first, second) {
   return Number(second?.edition === "new") - Number(first?.edition === "new");
 }
 
+export function compareEventDates(first, second) {
+  const date = (event) => {
+    const value = event.startDate;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return "";
+    const time = Date.parse(`${value}T00:00:00Z`);
+    return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? value : "";
+  };
+  const a = date(first), b = date(second);
+  if (!a || !b) return Number(Boolean(b)) - Number(Boolean(a));
+  return b.localeCompare(a);
+}
+
+export function plansComplete(plans) {
+  return plans.length > 0 && plans.every((plan) => ["bought", "soldout"].includes(plan.status));
+}
+
 export function productHistory(plans, productId) {
   return plans.filter((plan) => plan.productId === productId &&
     ["planned", "bought", "soldout"].includes(plan.status))

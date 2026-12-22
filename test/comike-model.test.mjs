@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBudget, compareNames, compareNewFirst, editionLabel, eventDatePassed, eventDates, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+import { calculateBudget, compareEventDates, compareNames, compareNewFirst, editionLabel, eventDatePassed, eventDates, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+
+test("events sort by newest start date, with undated and invalid events last", () => {
+  const events = [{ id: "none" }, { id: "old", startDate: "2025-01-01" },
+    { id: "invalid", startDate: "2025-02-29" }, { id: "new", startDate: "2026-01-01" },
+    { id: "same", startDate: "2026-01-01" }];
+  assert.deepEqual(events.sort(compareEventDates).map((event) => event.id), ["new", "same", "old", "none", "invalid"]);
+});
+
+test("circle completion requires at least one plan and every plan bought or sold out", () => {
+  assert.equal(plansComplete([]), false);
+  assert.equal(plansComplete([{ status: "bought" }, { status: "soldout" }]), true);
+  assert.equal(plansComplete([{ status: "bought" }, { status: "planned" }]), false);
+  assert.equal(plansComplete([{ status: "bought" }, {}]), false);
+});
 
 test("event dates use consecutive calendar days and expire at midnight in Japan", () => {
   assert.deepEqual(eventDates("2025-12-31", "2026-01-02", "multi"),
