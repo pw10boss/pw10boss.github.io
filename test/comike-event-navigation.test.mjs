@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import * as model from "../comike-log/model.mjs";
 
-async function setup(userName, compress = async () => "data:image/jpeg;base64,new") {
+async function setup(userName, compress = async () => "data:image/jpeg;base64,new", now = new Date()) {
   const elements = new Map();
   const handlers = {};
   const element = (id) => {
@@ -28,7 +28,7 @@ async function setup(userName, compress = async () => "data:image/jpeg;base64,ne
     .replace(/^import .*;\n/gm, "")
     .replace(/\nrender\(\);\ninitialize\(\);\nsetInterval\(.*\);\s*$/, "");
   const context = {
-    ...model, esc: model.escapeHtml, compressAvatarImage() {}, compressMemoImage: compress,
+    ...model, defaultEventDay: (event) => model.defaultEventDay(event, now), esc: model.escapeHtml, compressAvatarImage() {}, compressMemoImage: compress,
     document: {
       getElementById: element, querySelectorAll: () => [],
       addEventListener(type, handler) { handlers[type] = handler; },
@@ -73,7 +73,7 @@ async function setup(userName, compress = async () => "data:image/jpeg;base64,ne
     globalThis.setStore = (value) => { store = value; };
   `, context);
   context.show();
-  return { element, handlers, prepareCircle: context.prepareCircle, setScenario: context.setScenario, setPlanStatus: context.setPlanStatus, setStore: context.setStore };
+  return { element, handlers, show: context.show, prepareCircle: context.prepareCircle, setScenario: context.setScenario, setPlanStatus: context.setPlanStatus, setStore: context.setStore };
 }
 
 test("event title and circle list both open the same event, while edit is owner-only", async () => {
@@ -92,6 +92,52 @@ test("event title and circle list both open the same event, while edit is owner-
       await app.handlers.click({ target: { closest: () => ({ id: "backEvents", dataset: {} }) } });
       assert.equal(app.element("eventsView").hidden, false);
     }
+  }
+});
+
+test("opening a multi-day event selects today's day and preserves manual changes until reopening", async () => {
+  const app = await setup("Alice", undefined, new Date("2025-12-30T00:00:00Z"));
+  app.setScenario(
+    [{ id: "event1", name: "C109", eventType: "multi", startDate: "2025-12-29", endDate: "2025-12-31", dayCount: 3 }],
+    [{ id: "a", name: "First" }, { id: "b", name: "Second" }],
+    [{ id: "a", eventId: "event1", circleId: "a", locations: ["1日目 東"] },
+      { id: "b", eventId: "event1", circleId: "b", locations: ["2日目 西"] }],
+    [
+      { id: "p1", eventId: "event1", eventCircleId: "a", productId: "p", status: "planned", price: 500, day: 1 },
+      { id: "p2", eventId: "event1", eventCircleId: "b", productId: "p", status: "planned", price: 800, day: 2 }
+    ],
+    [{ id: "p", name: "Book" }]
+  );
+  const click = (id, dataset = {}) => app.handlers.click({ target: { closest: () => ({ id, dataset }) } });
+  await click("backEvents");
+  await click("", { event: "event1" });
+  assert.match(app.element("eventDays").innerHTML, /data-event-day="2" aria-pressed="true"/);
+  assert.match(app.element("eventCirclesList").innerHTML, /Second/);
+  assert.doesNotMatch(app.element("eventCirclesList").innerHTML, /First/);
+  assert.equal(app.element("budgetBar").hidden, false);
+  assert.equal(app.element("totalAmount").textContent, "¥800");
+  await click("", { eventDay: "1" });
+  app.show();
+  assert.match(app.element("eventDays").innerHTML, /data-event-day="1" aria-pressed="true"/);
+  assert.equal(app.element("totalAmount").textContent, "¥500");
+  await click("backEvents");
+  await click("", { event: "event1" });
+  assert.match(app.element("eventDays").innerHTML, /data-event-day="2" aria-pressed="true"/);
+});
+
+test("opening a multi-day event outside its dates shows the first day", async () => {
+  for (const date of ["2025-12-01T00:00:00Z", "2026-01-01T00:00:00Z"]) {
+    const app = await setup("Alice", undefined, new Date(date));
+    app.setScenario(
+      [{ id: "event1", name: "C109", eventType: "multi", startDate: "2025-12-29", endDate: "2025-12-31", dayCount: 3 }],
+      [{ id: "a", name: "First" }],
+      [{ id: "a", eventId: "event1", circleId: "a", locations: ["1日目 東"] }],
+      []
+    );
+    await app.handlers.click({ target: { closest: () => ({ id: "", dataset: { event: "event1" } }) } });
+    assert.match(app.element("eventDays").innerHTML, /data-event-day="1" aria-pressed="true"/);
+    assert.match(app.element("eventCirclesList").innerHTML, /First/);
+    assert.equal(app.element("budgetBar").hidden, false);
   }
 });
 

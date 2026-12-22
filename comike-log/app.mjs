@@ -1,4 +1,4 @@
-import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, displayLocationPairs, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatLocationPairs, getLocationPairs, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.34";
+import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, defaultEventDay, displayLocationPairs, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatLocationPairs, getLocationPairs, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.35";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 import { compressMemoImage } from "./memo-image.mjs?v=0.1.21";
 
@@ -765,7 +765,16 @@ document.addEventListener("click", async (event) => {
     render();
     return;
   }
-  if (button.dataset.event) { collapsedPlans.clear(); activeEvent = button.dataset.event; activeDay = 0; activeLocation = ""; activeTab = "events"; render(); return; }
+  if (button.dataset.event) {
+    collapsedPlans.clear();
+    activeEvent = button.dataset.event;
+    const event = data.events.find((item) => item.id === activeEvent);
+    activeDay = event?.eventType === "multi" ? defaultEventDay(event) : 0;
+    activeLocation = "";
+    activeTab = "events";
+    render();
+    return;
+  }
   if (button.dataset.openMenuImage) {
     const entry = data.eventCircles.find((item) => item.id === button.dataset.openMenuImage && item.eventId === activeEvent && !item.deletedAt);
     if (!entry?.menuImage) return;

@@ -250,11 +250,28 @@ export function eventDates(startDate, endDate, type) {
   return { startDate, endDate, dayCount, eventType: type };
 }
 
+function japanDate(now) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  const get = (type) => parts.find((part) => part.type === type).value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+export function defaultEventDay(event, now = new Date()) {
+  const parse = (value) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return NaN;
+    const time = Date.parse(`${value}T00:00:00Z`);
+    return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN;
+  };
+  const start = parse(event.startDate);
+  const end = parse(event.endDate);
+  const today = parse(japanDate(now));
+  const day = (today - start) / 86400000 + 1;
+  return Number.isInteger(day) && day >= 1 && day <= event.dayCount && today <= end ? day : 1;
+}
+
 export function eventDatePassed(endDate, now = new Date()) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate || "")) return false;
   const time = Date.parse(`${endDate}T00:00:00Z`);
   if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== endDate) return false;
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
-  const get = (type) => parts.find((part) => part.type === type).value;
-  return endDate < `${get("year")}-${get("month")}-${get("day")}`;
+  return endDate < japanDate(now);
 }

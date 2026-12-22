@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, displayLocationPairs, editionLabel, eventDatePassed, eventDates, formatDayLocations, formatLocationPairs, getLocationPairs, locationPairLabel, locationPairsFromLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, defaultEventDay, displayLocationPairs, editionLabel, eventDatePassed, eventDates, formatDayLocations, formatLocationPairs, getLocationPairs, locationPairLabel, locationPairsFromLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
 
 test("placement pairs are optional, display with a space, and retain legacy entries", () => {
   const pairs = formatLocationPairs([
@@ -117,6 +117,22 @@ test("event dates use consecutive calendar days and expire at midnight in Japan"
   assert.equal(eventDatePassed("2025-12-31", new Date("2025-12-31T15:00:00Z")), true);
   assert.equal(eventDatePassed("", new Date()), false);
   assert.equal(eventDatePassed("2025-02-29", new Date("2026-01-01T00:00:00Z")), false);
+});
+
+test("the default event day follows the Japanese calendar and falls back to day one", () => {
+  const event = { startDate: "2025-12-29", endDate: "2025-12-31", dayCount: 3 };
+  for (const [timestamp, expected] of [
+    ["2025-12-28T14:59:59Z", 1],
+    ["2025-12-28T15:00:00Z", 1],
+    ["2025-12-29T14:59:59Z", 1],
+    ["2025-12-29T15:00:00Z", 2],
+    ["2025-12-30T15:00:00Z", 3],
+    ["2025-12-31T15:00:00Z", 1]
+  ]) assert.equal(defaultEventDay(event, new Date(timestamp)), expected);
+  assert.equal(defaultEventDay({ startDate: "2025-12-31", endDate: "2026-01-02", dayCount: 3 }, new Date("2026-01-01T00:00:00Z")), 2);
+  assert.equal(defaultEventDay({ ...event, endDate: "2025-02-29" }, new Date("2025-12-30T00:00:00Z")), 1);
+  assert.equal(defaultEventDay({ ...event, dayCount: 1 }, new Date("2025-12-30T00:00:00Z")), 1);
+  assert.equal(defaultEventDay({}, new Date("2025-12-30T00:00:00Z")), 1);
 });
 
 test("product history includes each purchase state in event addition order", () => {
