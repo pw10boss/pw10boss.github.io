@@ -66,6 +66,16 @@ export function parseLocations(text) {
   return [...new Set(String(text).split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
 }
 
+export function parsePriority(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+  const number = Number(text);
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(number) || number < 1) {
+    throw new Error("優先度は1以上の整数で入力してください");
+  }
+  return number;
+}
+
 export function formatDayLocations(rows, dayCount) {
   if (!Number.isInteger(dayCount) || dayCount < 2 || dayCount > 10 || !rows.length) {
     throw new Error("参加日を選択してください");
@@ -86,7 +96,7 @@ export function locationsForDay(locations, day) {
   });
 }
 
-export function compareEventCircles(first, second, circles, sortBy = "location", day = 0) {
+export function compareEventCircles(first, second, circles, day = 0) {
   const firstCircle = circles.get(first.circleId) || {};
   const secondCircle = circles.get(second.circleId) || {};
   const location = (entry) => {
@@ -101,10 +111,9 @@ export function compareEventCircles(first, second, circles, sortBy = "location",
     const left = String(a || "").trim(), right = String(b || "").trim();
     return Number(!left) - Number(!right) || nameCollator.compare(left, right);
   };
-  const primary = sortBy === "name" ? compare(firstCircle.name, secondCircle.name)
-    : sortBy === "author" ? compare(firstCircle.author, secondCircle.author)
-    : compare(location(first), location(second));
-  return primary || compare(firstCircle.name, secondCircle.name) ||
+  const priority = (entry) => Number.isSafeInteger(entry.priority) && entry.priority > 0 ? entry.priority : Infinity;
+  const a = priority(first), b = priority(second);
+  return (a === b ? 0 : a < b ? -1 : 1) || compare(location(first), location(second)) || compare(firstCircle.name, secondCircle.name) ||
     compare(firstCircle.author, secondCircle.author) || nameCollator.compare(first.id, second.id);
 }
 

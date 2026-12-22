@@ -2,7 +2,7 @@ import {
   collection, doc, onSnapshot, addDoc, updateDoc, runTransaction, serverTimestamp, query, where, getDocsFromServer
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 import { db } from "/home/firebase.mjs?v=0.3.2";
-import { eventDatePassed } from "./model.mjs?v=0.1.24";
+import { eventDatePassed, parsePriority } from "./model.mjs?v=0.1.30";
 
 const collections = {
   events: "comike_events",
@@ -76,8 +76,9 @@ export async function remove(type, id, userName) {
   });
 }
 
-export async function createEventCircle(eventId, circleId, locations, newCircle, userName, mergeLocations = false) {
+export async function createEventCircle(eventId, circleId, locations, newCircle, userName, mergeLocations = false, priority = null) {
   if (!userName) throw new Error("登録者が確認できません");
+  priority = parsePriority(priority);
   let newRef;
   if (newCircle) {
     newRef = doc(reference("circles"));
@@ -96,12 +97,12 @@ export async function createEventCircle(eventId, circleId, locations, newCircle,
       const previous = snapshot.data().locations || [];
       const combined = [...new Set([...previous, ...locations])];
       if (combined.length === previous.length) throw new Error("この参加日・配置は登録済みです");
-      transaction.update(eventCircle, { locations: combined, updatedAt: serverTimestamp() });
+      transaction.update(eventCircle, { locations: combined, ...(priority === null ? {} : { priority }), updatedAt: serverTimestamp() });
       return;
     }
     if (newRef) transaction.set(newRef, { ...newCircle, createdBy: userName, createdAt: serverTimestamp() });
     const entry = {
-      eventId, circleId, locations, createdBy: userName, deletedAt: null, updatedAt: serverTimestamp()
+      eventId, circleId, locations, priority, createdBy: userName, deletedAt: null, updatedAt: serverTimestamp()
     };
     if (snapshot.exists()) transaction.update(eventCircle, entry);
     else transaction.set(eventCircle, { ...entry, createdAt: serverTimestamp() });
@@ -247,8 +248,18 @@ export async function setPlanStatus(id, status) {
   await updateDoc(doc(reference("plans"), id), { status, updatedAt: serverTimestamp() });
 }
 
-export async function setEventCircleLocations(id, locations) {
-  await updateDoc(doc(reference("eventCircles"), id), { locations });
+export async function setEventCircleLocations(id, locations, priority, userName) {
+  if (!userName) throw new Error("登録者が確認できません");
+  priority = parsePriority(priority);
+  const entry = doc(reference("eventCircles"), id);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(entry);
+    if (!snapshot.exists() || snapshot.data().deletedAt ||
+        (snapshot.data().createdBy !== userName && userName !== "ADMIN")) {
+      throw new Error("追加したユーザーまたはADMINのみ編集できます");
+    }
+    transaction.update(entry, { locations, priority, updatedAt: serverTimestamp() });
+  });
 }
 
 export async function removePlan(id, userName) {

@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, editionLabel, eventDatePassed, eventDates, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, editionLabel, eventDatePassed, eventDates, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
 
-test("event circles sort by location, name or author and put missing values last", () => {
+test("event circles sort by priority then location, leaving unset priorities and locations last", () => {
   const circles = new Map([
     ["a", { name: "さくら", author: "あおい" }], ["b", { name: "あかね", author: "さくら" }],
     ["c", { name: "かえで", author: "" }]
@@ -10,13 +10,27 @@ test("event circles sort by location, name or author and put missing values last
   const entries = [
     { id: "a", circleId: "a", locations: ["東A-10b", "東A-20"] },
     { id: "b", circleId: "b", locations: ["東Ａ-２b"] },
-    { id: "c", circleId: "c", locations: [] }
+    { id: "c", circleId: "c", locations: [], priority: 1 }
   ];
-  const sort = (mode) => [...entries].sort((a, b) => compareEventCircles(a, b, circles, mode)).map((item) => item.id);
-  assert.deepEqual(sort("location"), ["b", "a", "c"]);
-  assert.deepEqual(sort("name"), ["b", "c", "a"]);
-  assert.deepEqual(sort("author"), ["a", "b", "c"]);
+  const sort = () => [...entries].sort((a, b) => compareEventCircles(a, b, circles)).map((item) => item.id);
+  assert.deepEqual(sort(), ["c", "b", "a"]);
+  entries[0].priority = 2;
+  entries[1].priority = 2;
+  assert.deepEqual(sort(), ["c", "b", "a"]);
+  entries[0].priority = 1;
+  assert.deepEqual(sort(), ["a", "c", "b"]);
+  entries[1].priority = 0;
+  assert.deepEqual(sort(), ["a", "c", "b"]);
   assert.deepEqual(entries[0].locations, ["東A-10b", "東A-20"]);
+});
+
+test("priority is optional and must be a positive safe integer", () => {
+  assert.equal(parsePriority(""), null);
+  assert.equal(parsePriority(null), null);
+  assert.equal(parsePriority(" 10 "), 10);
+  for (const value of ["0", "-1", "1.5", "1e2", "9007199254740992", "abc"]) {
+    assert.throws(() => parsePriority(value), /1以上の整数/);
+  }
 });
 
 test("multi-day location sorting uses the selected day and handles unset locations", () => {
@@ -26,9 +40,11 @@ test("multi-day location sorting uses the selected day and handles unset locatio
     { id: "b", circleId: "b", locations: ["1日目 東A-2", "2日目 東A-10"] },
     { id: "c", circleId: "c", locations: ["1日目", "2日目 東A-3"] }
   ];
-  const sort = (day) => [...entries].sort((a, b) => compareEventCircles(a, b, circles, "location", day)).map((item) => item.id);
+  const sort = (day) => [...entries].sort((a, b) => compareEventCircles(a, b, circles, day)).map((item) => item.id);
   assert.deepEqual(sort(1), ["b", "a", "c"]);
   assert.deepEqual(sort(2), ["a", "c", "b"]);
+  entries[1].priority = 1;
+  assert.deepEqual(sort(2), ["b", "a", "c"]);
 });
 
 test("events sort by newest start date, with undated and invalid events last", () => {

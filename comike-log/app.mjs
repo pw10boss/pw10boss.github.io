@@ -1,4 +1,4 @@
-import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.29";
+import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.30";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 import { compressMemoImage } from "./memo-image.mjs?v=0.1.21";
 
@@ -223,7 +223,6 @@ function render() {
   $("selectedEventDay").hidden = !multiDay || !activeDay;
   $("selectedEventDay").textContent = activeDay ? `${activeDay}日目のサークル` : "";
   $("eventCirclesList").hidden = multiDay && !activeDay;
-  $("eventCircleSortField").hidden = multiDay && !activeDay;
   const eventCircles = data.eventCircles.filter((item) => item.eventId === activeEvent && !item.deletedAt &&
     data.circles.some((circle) => circle.id === item.circleId));
   const activeEventCircleIds = new Set(eventCircles.map((item) => item.id));
@@ -240,7 +239,7 @@ function render() {
     ? eventCircles.filter((entry) => locationsForDay(entry.locations, activeDay).length)
     : eventCircles;
   const circlesById = new Map(data.circles.map((circle) => [circle.id, circle]));
-  visibleCircles.sort((a, b) => compareEventCircles(a, b, circlesById, $("eventCircleSort").value, multiDay ? activeDay : 0));
+  visibleCircles.sort((a, b) => compareEventCircles(a, b, circlesById, multiDay ? activeDay : 0));
   $("eventCirclesList").innerHTML = visibleCircles.length ? visibleCircles.map((entry) => {
     const circle = circlesById.get(entry.circleId);
     const allCirclePlans = ownPlans().filter((item) => item.eventId === activeEvent && item.eventCircleId === entry.id);
@@ -249,7 +248,7 @@ function render() {
     const expanded = !collapsedPlans.has(entry.id);
     return `<article class="card event-circle-card">
       ${isSignedIn() && (isAdmin() || entry.createdBy === session.userName) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event-circle="${esc(entry.id)}" aria-label="イベントから削除" title="イベントから削除">${removeIcon}</button>` : ""}
-      <button type="button" class="event-circle-locations requires-login" data-edit-locations="${esc(entry.id)}" aria-label="${esc(circle?.name || "サークル")}の配置を編集" title="配置を編集">${(multiDay ? locationsForDay(entry.locations, activeDay) : (entry.locations || [])).map((location) => `<span class="tag">${esc(location)}</span>`).join("") || '<span class="tag">配置未登録</span>'}</button>
+      <button type="button" class="event-circle-locations requires-login" data-edit-locations="${esc(entry.id)}" aria-label="${esc(circle?.name || "サークル")}の配置と優先度を編集" title="配置と優先度を編集">${(multiDay ? locationsForDay(entry.locations, activeDay) : (entry.locations || [])).map((location) => `<span class="tag">${esc(location)}</span>`).join("") || '<span class="tag">配置未登録</span>'}${Number.isSafeInteger(entry.priority) && entry.priority > 0 ? `<span class="priority-badge">優先 ${entry.priority}</span>` : ""}</button>
       <div class="circle-card-head">${circleAvatarHtml(circle)}<div class="circle-card-details"><h2>${esc(circle?.name || "不明なサークル")}${plansComplete(allCirclePlans) ? ' <svg class="circle-complete" role="img" aria-label="購入予定はすべて購入済みまたは完売" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6" /></svg>' : ""}</h2><p class="muted">${authorHtml(circle)}</p>
       </div></div>
       <div class="plan-toolbar">
@@ -593,7 +592,8 @@ attachForm("eventCircleForm", () => {
       day: row.querySelector("select").value, location: row.querySelector("input").value
     })), event.dayCount)
     : parseLocations($("eventCircleLocations").value);
-  if (editingCircle) return store.setEventCircleLocations(editingCircle, locations);
+  const priority = parsePriority($("eventCirclePriority").value);
+  if (editingCircle) return store.setEventCircleLocations(editingCircle, locations, priority, session.userName);
   const circleId = selectedEventCircle;
   if (!circleId) throw new Error("サークルを選択してください");
   const newCircle = circleId === "__new" ? {
@@ -602,7 +602,7 @@ attachForm("eventCircleForm", () => {
   } : null;
   if (newCircle) assertUniqueCircle(newCircle);
   $("eventCircleSelectionError").hidden = true;
-  return store.createEventCircle(activeEvent, circleId, locations, newCircle, session.userName, event.eventType === "multi");
+  return store.createEventCircle(activeEvent, circleId, locations, newCircle, session.userName, event.eventType === "multi", priority);
 });
 attachForm("planForm", () => {
   if (!plansReady) throw new Error("購入予定を読み込み中です");
@@ -664,7 +664,7 @@ document.addEventListener("click", async (event) => {
     render();
     return;
   }
-  if (button.dataset.event) { collapsedPlans.clear(); $("eventCircleSort").value = "location"; activeEvent = button.dataset.event; activeDay = 0; activeTab = "events"; render(); return; }
+  if (button.dataset.event) { collapsedPlans.clear(); activeEvent = button.dataset.event; activeDay = 0; activeTab = "events"; render(); return; }
   if (button.dataset.eventDay) { activeDay = Number(button.dataset.eventDay); render(); return; }
   if (button.dataset.togglePlans) {
     const id = button.dataset.togglePlans;
@@ -865,11 +865,15 @@ document.addEventListener("click", async (event) => {
     if (!requireLogin()) return;
     editingCircle = button.dataset.editLocations || "";
     const entry = data.eventCircles.find((item) => item.id === editingCircle);
-    $("eventCircleTitle").textContent = editingCircle ? "配置を編集" : "イベントにサークルを追加";
+    $("eventCircleTitle").textContent = editingCircle ? "配置・優先度を編集" : "イベントにサークルを追加";
     selectedEventCircle = entry?.circleId || "";
     $("eventCircleSelectionError").hidden = true;
     $("eventCircleChoices").classList.toggle("editing", Boolean(editingCircle));
     $("eventCircleForm").reset();
+    $("eventCirclePriority").value = entry?.priority ?? "";
+    $("eventCirclePriorityHint").textContent = editingCircle
+      ? "1以上の小さい数字ほど上に表示します。空欄で優先度を解除します。"
+      : "1以上の小さい数字ほど上に表示します。追加済みのサークルは空欄なら既存の優先度を維持します。";
     $("eventCircleSearchField").hidden = Boolean(editingCircle);
     renderCircleSuggestions();
     renderEventCircleChoices();
@@ -918,7 +922,6 @@ document.querySelectorAll(".modal-backdrop").forEach((backdrop) => backdrop.addE
   if (event.target === backdrop) modal(backdrop.id, false);
 }));
 $("planProduct").addEventListener("change", updateNewProductFields);
-$("eventCircleSort").addEventListener("change", render);
 $("eventType").addEventListener("change", () => {
   const multi = $("eventType").value === "multi";
   $("eventEndDateField").hidden = !multi;
@@ -1075,7 +1078,7 @@ async function initialize() {
     showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
   }
   try {
-    store = await import("./store.mjs?v=0.1.13");
+    store = await import("./store.mjs?v=0.1.14");
     storeReady = true;
     connectPlans();
     connectPersonalData();

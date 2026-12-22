@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
-import { eventDatePassed } from "../comike-log/model.mjs";
+import { eventDatePassed, parsePriority } from "../comike-log/model.mjs";
 
 async function setup({ beforeTransaction } = {}) {
   const docs = new Map();
@@ -11,10 +11,10 @@ async function setup({ beforeTransaction } = {}) {
   const source = (await readFile(new URL("../comike-log/store.mjs", import.meta.url), "utf8"))
     .replace(/import\s+\{[\s\S]*?\}\s+from\s+"https:[^"]+";\s*/g, "")
     .replace('import { db } from "/home/firebase.mjs?v=0.3.2";', "")
-    .replace('import { eventDatePassed } from "./model.mjs?v=0.1.24";', "")
-    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, removeEventCircle, removePlan, subscribe, subscribePlans, setPlanStatus, finishEvent, reopenEvent };";
+    .replace('import { eventDatePassed, parsePriority } from "./model.mjs?v=0.1.30";', "")
+    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, setEventCircleLocations, removeEventCircle, removePlan, subscribe, subscribePlans, setPlanStatus, finishEvent, reopenEvent };";
   const context = {
-    eventDatePassed,
+    eventDatePassed, parsePriority,
     db: {},
     collection: (_db, name) => ({ name }),
     doc: (collectionRef, id) => ({ key: `${collectionRef.name}/${id || `new${++sequence}`}`, id: id || `new${sequence}` }),
@@ -310,9 +310,28 @@ test("only the event-circle creator or ADMIN can remove it, and removed entries 
   assert.ok(store.docs.get("comike_event_circles/legacy").deletedAt);
 });
 
+test("event priorities are saved per user and can be edited or cleared", async () => {
+  const store = await setup();
+  await store.createEventCircle("e", "c", ["東A-1"], null, "Alice", false, 2);
+  await store.createEventCircle("e", "c", ["東A-2"], null, "Bob", false, 1);
+  const alice = "comike_event_circles/user__Alice__e__c";
+  const bob = "comike_event_circles/user__Bob__e__c";
+  assert.equal(store.docs.get(alice).priority, 2);
+  assert.equal(store.docs.get(bob).priority, 1);
+  await assert.rejects(store.setEventCircleLocations("user__Alice__e__c", [], 4, "Bob"), /追加したユーザー/);
+  await assert.rejects(store.setEventCircleLocations("user__Alice__e__c", [], -1, "Alice"), /優先度/);
+  await store.setEventCircleLocations("user__Alice__e__c", ["東A-3"], 3, "Alice");
+  assert.equal(store.docs.get(alice).priority, 3);
+  assert.deepEqual(store.docs.get(alice).locations, ["東A-3"]);
+  await store.setEventCircleLocations("user__Alice__e__c", ["東A-3"], null, "Alice");
+  assert.equal(store.docs.get(alice).priority, null);
+  assert.equal(store.docs.get(bob).priority, 1);
+  await assert.rejects(store.createEventCircle("e", "x", [], null, "Alice", false, 0), /優先度/);
+});
+
 test("multi-day additions preserve the existing circle and its ownership", async () => {
   const store = await setup();
-  await store.createEventCircle("e", "c", ["1日目 東A-10b"], null, "Alice", true);
+  await store.createEventCircle("e", "c", ["1日目 東A-10b"], null, "Alice", true, 2);
   await store.createPlan({ eventId: "e", eventCircleId: "user__Alice__e__c", circleId: "c", productId: "p", userName: "Alice", price: 600 });
   const planId = ["Alice", "e", "user__Alice__e__c", "p"].map(encodeURIComponent).join("__");
   await store.setPlanStatus(planId, "bought");
@@ -320,8 +339,11 @@ test("multi-day additions preserve the existing circle and its ownership", async
   const entry = store.docs.get("comike_event_circles/user__Alice__e__c");
   assert.deepEqual(Array.from(entry.locations), ["1日目 東A-10b", "2日目 西B-20a"]);
   assert.equal(entry.createdBy, "Alice");
+  assert.equal(entry.priority, 2);
   assert.equal(store.docs.get(`comike_purchase_plans/${planId}`).status, "bought");
   await assert.rejects(store.createEventCircle("e", "c", ["2日目 西B-20a"], null, "Alice", true), /登録済み/);
+  await store.createEventCircle("e", "c", ["3日目"], null, "Alice", true, 1);
+  assert.equal(store.docs.get("comike_event_circles/user__Alice__e__c").priority, 1);
   await store.createEventCircle("e", "c", ["3日目"], null, "Bob", true);
   assert.deepEqual(Array.from(entry.locations), ["1日目 東A-10b", "2日目 西B-20a"]);
   assert.equal(store.docs.get("comike_event_circles/user__Bob__e__c").createdBy, "Bob");
