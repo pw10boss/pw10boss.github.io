@@ -46,7 +46,12 @@ export async function update(type, id, data, userName) {
         (snapshot.data().createdBy !== userName && userName !== "ADMIN")) {
       throw new Error("自分が登録したデータ、またはADMINのみ編集できます");
     }
-    transaction.update(item, { ...data, updatedAt: serverTimestamp() });
+    const changedEdition = type === "products" &&
+      ((Object.hasOwn(data, "edition") && data.edition !== snapshot.data().edition) ||
+       (Object.hasOwn(data, "circleId") && data.circleId !== snapshot.data().circleId));
+    transaction.update(item, {
+      ...data, ...(changedEdition ? { editionCompletionEvent: null } : {}), updatedAt: serverTimestamp()
+    });
   });
 }
 
@@ -110,43 +115,54 @@ export async function removeEventCircle(id, userName) {
 
 export async function finishEvent(eventId, userName) {
   if (!eventId || !userName || userName === "ゲスト") throw new Error("イベントとユーザーを確認してください");
-  const [entries, products] = await Promise.all([
+  const [entries, products, plans] = await Promise.all([
     getDocsFromServer(query(reference("eventCircles"), where("createdBy", "==", userName))),
-    getDocsFromServer(query(reference("products"), where("createdBy", "==", userName)))
+    getDocsFromServer(query(reference("products"), where("createdBy", "==", userName))),
+    getDocsFromServer(query(reference("plans"), where("userName", "==", userName)))
   ]);
-  const eventEntries = entries.docs.filter((item) =>
-    item.data().eventId === eventId && !item.data().deletedAt);
-  const circleIds = new Set(eventEntries.map((item) => item.data().circleId));
-  const candidates = products.docs.filter((item) => {
-    const product = item.data();
-    return !product.deletedAt && product.edition === "new" && circleIds.has(product.circleId);
-  });
+  const entryMap = new Map(entries.docs.filter((item) =>
+    item.data().eventId === eventId && !item.data().deletedAt).map((item) => [item.id, item]));
+  const productMap = new Map(products.docs.filter((item) =>
+    !item.data().deletedAt && item.data().edition === "new").map((item) => [item.id, item]));
+  const candidates = new Map();
+  for (const plan of plans.docs) {
+    const data = plan.data();
+    const entry = entryMap.get(data.eventCircleId);
+    const product = productMap.get(data.productId);
+    if (data.eventId === eventId && entry && product && data.circleId === entry.data().circleId &&
+        product.data().circleId === data.circleId) candidates.set(data.productId, { plan, entry, product });
+  }
+  const records = [...candidates.values()];
   const event = doc(reference("events"), eventId);
   let total = 0;
-  for (let offset = 0; offset < Math.max(candidates.length, 1); offset += 400) {
-    const batch = candidates.slice(offset, offset + 400);
+  for (let offset = 0; offset < Math.max(records.length, 1); offset += 100) {
+    const batch = records.slice(offset, offset + 100);
     try {
       total += await runTransaction(db, async (transaction) => {
         const eventSnapshot = await transaction.get(event);
         if (!eventSnapshot.exists() || eventSnapshot.data().deletedAt) throw new Error("イベントが見つかりません");
-        const currentEntries = await Promise.all(eventEntries.map((item) => transaction.get(item.ref)));
-        const currentProducts = await Promise.all(batch.map((item) => transaction.get(item.ref)));
-        const activeCircles = new Set(currentEntries.filter((item) => {
-          const entry = item.data();
-          return item.exists() && !entry.deletedAt && entry.eventId === eventId && entry.createdBy === userName;
-        }).map((item) => item.data().circleId));
+        if (eventSnapshot.data().completedBy?.[userName]) throw new Error("このイベントは終了済みです");
+        const snapshots = await Promise.all(batch.map(async ({ plan, entry, product }) => Promise.all([
+          transaction.get(plan.ref), transaction.get(entry.ref), transaction.get(product.ref)
+        ])));
         let updated = 0;
         for (let i = 0; i < batch.length; i++) {
-          const snapshot = currentProducts[i];
-          const product = snapshot.data();
-          if (snapshot.exists() && !product.deletedAt && product.createdBy === userName &&
-              product.edition === "new" && activeCircles.has(product.circleId)) {
-            transaction.update(batch[i].ref, { edition: "existing", updatedAt: serverTimestamp() });
+          const [plan, entry, product] = snapshots[i];
+          const p = plan.data(), e = entry.data(), book = product.data();
+          if (plan.exists() && entry.exists() && product.exists() &&
+              p.userName === userName && p.eventId === eventId &&
+              p.eventCircleId === batch[i].entry.id && p.productId === batch[i].product.id &&
+              e.createdBy === userName && e.eventId === eventId && !e.deletedAt &&
+              book.createdBy === userName && !book.deletedAt && book.edition === "new" &&
+              p.circleId === e.circleId && book.circleId === e.circleId) {
+            transaction.update(batch[i].product.ref, {
+              edition: "existing", editionCompletionEvent: eventId, updatedAt: serverTimestamp()
+            });
             updated++;
           }
         }
-        if (offset + 400 >= candidates.length) {
-          transaction.set(event, { completedBy: { [userName]: serverTimestamp() } }, { merge: true });
+        if (offset + 100 >= records.length) {
+          transaction.set(event, { completedBy: { [userName]: { version: 2, at: serverTimestamp() } } }, { merge: true });
         }
         return updated;
       });
@@ -158,6 +174,44 @@ export async function finishEvent(eventId, userName) {
     }
   }
   return total;
+}
+
+export async function reopenEvent(eventId, userName) {
+  if (!eventId || !userName || userName === "ゲスト") throw new Error("イベントとユーザーを確認してください");
+  const products = await getDocsFromServer(query(reference("products"), where("createdBy", "==", userName)));
+  const records = products.docs.filter((item) => item.data().editionCompletionEvent === eventId);
+  const event = doc(reference("events"), eventId);
+  let total = 0;
+  let legacy = false;
+  for (let offset = 0; offset < Math.max(records.length, 1); offset += 100) {
+    const batch = records.slice(offset, offset + 100);
+    try {
+      total += await runTransaction(db, async (transaction) => {
+        const eventSnapshot = await transaction.get(event);
+        const completion = eventSnapshot.data()?.completedBy?.[userName];
+        if (!eventSnapshot.exists() || eventSnapshot.data().deletedAt || !completion) throw new Error("終了済みのイベントが見つかりません");
+        legacy = completion.version !== 2;
+        const current = await Promise.all(batch.map((item) => transaction.get(item.ref)));
+        let updated = 0;
+        if (!legacy) for (let i = 0; i < batch.length; i++) {
+          const snapshot = current[i], product = snapshot.data();
+          if (snapshot.exists() && product.createdBy === userName && product.edition === "existing" &&
+              product.editionCompletionEvent === eventId) {
+            transaction.update(batch[i].ref, { edition: "new", editionCompletionEvent: null, updatedAt: serverTimestamp() });
+            updated++;
+          }
+        }
+        if (offset + 100 >= records.length) {
+          transaction.set(event, { completedBy: { [userName]: null } }, { merge: true });
+        }
+        return updated;
+      });
+    } catch (error) {
+      if (offset > 0) throw new Error(`取消処理が途中で失敗しました。${total}件は新刊に戻っています。再実行してください。`, { cause: error });
+      throw error;
+    }
+  }
+  return { count: total, legacy };
 }
 
 export async function createPlan({ eventId, eventCircleId, circleId, productId, userName, price, newProduct }) {

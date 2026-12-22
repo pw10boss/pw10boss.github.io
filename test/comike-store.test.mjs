@@ -10,7 +10,7 @@ async function setup({ beforeTransaction } = {}) {
   const source = (await readFile(new URL("../comike-log/store.mjs", import.meta.url), "utf8"))
     .replace(/import\s+\{[\s\S]*?\}\s+from\s+"https:[^"]+";\s*/g, "")
     .replace('import { db } from "/home/firebase.mjs?v=0.3.2";', "")
-    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, removeEventCircle, removePlan, subscribe, subscribePlans, setPlanStatus, finishEvent };";
+    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, removeEventCircle, removePlan, subscribe, subscribePlans, setPlanStatus, finishEvent, reopenEvent };";
   const context = {
     db: {},
     collection: (_db, name) => ({ name }),
@@ -21,7 +21,7 @@ async function setup({ beforeTransaction } = {}) {
     getDocsFromServer: async ({ collectionRef, condition }) => ({
       docs: [...docs.entries()].filter(([key, value]) =>
         key.startsWith(`${collectionRef.name}/`) && value[condition[0]] === condition[2])
-        .map(([key, value]) => ({ ref: { key }, data: () => value }))
+        .map(([key, value]) => ({ id: key.slice(collectionRef.name.length + 1), ref: { key }, data: () => value }))
     }),
     serverTimestamp: () => "time",
     addDoc: async (collectionRef, values) => {
@@ -52,7 +52,7 @@ async function setup({ beforeTransaction } = {}) {
   return { ...context.exports, docs, subscriptions };
 }
 
-test("event completion converts only the user's active event circles' new releases without changing purchases", async () => {
+test("event completion and undo only affect new products planned for that event, not purchase statuses", async () => {
   const store = await setup();
   store.docs.set("comike_events/e", { name: "C109", completedBy: { Bob: "earlier" } });
   store.docs.set("comike_event_circles/a", { eventId: "e", circleId: "c", createdBy: "Alice" });
@@ -66,19 +66,42 @@ test("event completion converts only the user's active event circles' new releas
     ["deleted", "c", "Alice", "new", "time"], ["other", "o", "Alice", "new", null],
     ["deletedCircle", "d", "Alice", "new", null], ["bob", "c", "Bob", "new", null]
   ]) store.docs.set(`comike_products/${id}`, { circleId, createdBy, edition, deletedAt });
-  store.docs.set("comike_purchase_plans/p", { productId: "new", status: "planned", userName: "Alice" });
-  store.docs.set("comike_purchase_plans/q", { productId: "unplanned", status: "soldout", userName: "Alice" });
-  assert.equal(await store.finishEvent("e", "Alice"), 2);
+  store.docs.set("comike_products/sold", { circleId: "c", createdBy: "Alice", edition: "new" });
+  store.docs.set("comike_products/bought", { circleId: "c", createdBy: "Alice", edition: "new" });
+  store.docs.set("comike_purchase_plans/p", { eventId: "e", eventCircleId: "a", circleId: "c", productId: "new", status: "planned", userName: "Alice" });
+  store.docs.set("comike_purchase_plans/q", { eventId: "e", eventCircleId: "a", circleId: "c", productId: "sold", status: "soldout", userName: "Alice" });
+  store.docs.set("comike_purchase_plans/r", { eventId: "e", eventCircleId: "a", circleId: "c", productId: "bought", status: "bought", userName: "Alice" });
+  store.docs.set("comike_purchase_plans/other", { eventId: "other", eventCircleId: "other", circleId: "o", productId: "other", status: "bought", userName: "Alice" });
+  assert.equal(await store.finishEvent("e", "Alice"), 3);
   assert.equal(store.docs.get("comike_products/new").edition, "existing");
-  assert.equal(store.docs.get("comike_products/unplanned").edition, "existing");
+  assert.equal(store.docs.get("comike_products/sold").edition, "existing");
+  assert.equal(store.docs.get("comike_products/bought").edition, "existing");
+  assert.equal(store.docs.get("comike_products/unplanned").edition, "new");
   assert.equal(store.docs.get("comike_products/unspecified").edition, "");
   for (const id of ["other", "deletedCircle", "bob", "deleted"]) assert.equal(store.docs.get(`comike_products/${id}`).edition, "new");
   assert.equal(store.docs.get("comike_purchase_plans/p").status, "planned");
   assert.equal(store.docs.get("comike_purchase_plans/q").status, "soldout");
-  assert.equal(store.docs.get("comike_events/e").completedBy.Alice, "time");
+  assert.equal(store.docs.get("comike_events/e").completedBy.Alice.version, 2);
   assert.equal(store.docs.get("comike_events/e").completedBy.Bob, "earlier");
-  assert.equal(await store.finishEvent("e", "Alice"), 0);
+  await assert.rejects(store.finishEvent("e", "Alice"), /終了済み/);
+  const result = await store.reopenEvent("e", "Alice");
+  assert.equal(result.count, 3);
+  assert.equal(store.docs.get("comike_products/new").edition, "new");
+  assert.equal(store.docs.get("comike_products/sold").edition, "new");
+  assert.equal(store.docs.get("comike_products/bought").edition, "new");
+  assert.equal(store.docs.get("comike_products/existing").edition, "existing");
+  assert.equal(store.docs.get("comike_purchase_plans/q").status, "soldout");
+  assert.equal(store.docs.get("comike_purchase_plans/r").status, "bought");
+  assert.equal(store.docs.get("comike_events/e").completedBy.Alice, null);
+  assert.equal(store.docs.get("comike_events/e").completedBy.Bob, "earlier");
 });
+
+function addPlans(store, count) {
+  for (let i = 0; i < count; i++) {
+    store.docs.set(`comike_products/p${i}`, { circleId: "c", createdBy: "Alice", edition: "new" });
+    store.docs.set(`comike_purchase_plans/p${i}`, { eventId: "e", eventCircleId: "ec", circleId: "c", productId: `p${i}`, userName: "Alice", status: "planned" });
+  }
+}
 
 test("event completion rejects missing events and handles more than one batch", async () => {
   const store = await setup();
@@ -86,11 +109,12 @@ test("event completion rejects missing events and handles more than one batch", 
   await assert.rejects(store.finishEvent("e", ""), /ユーザー/);
   store.docs.set("comike_events/e", { name: "C109" });
   store.docs.set("comike_event_circles/ec", { eventId: "e", circleId: "c", createdBy: "Alice" });
-  for (let i = 0; i < 401; i++) store.docs.set(`comike_products/p${i}`, { circleId: "c", createdBy: "Alice", edition: "new" });
-  assert.equal(await store.finishEvent("e", "Alice"), 401);
+  addPlans(store, 101);
+  assert.equal(await store.finishEvent("e", "Alice"), 101);
   assert.equal(store.docs.get("comike_products/p0").edition, "existing");
-  assert.equal(store.docs.get("comike_products/p400").edition, "existing");
-  assert.equal(store.docs.get("comike_events/e").completedBy.Alice, "time");
+  assert.equal(store.docs.get("comike_products/p100").edition, "existing");
+  assert.equal(store.docs.get("comike_events/e").completedBy.Alice.version, 2);
+  assert.equal((await store.reopenEvent("e", "Alice")).count, 101);
 });
 
 test("event completion reports partial failure and can retry the remaining products", async () => {
@@ -100,13 +124,14 @@ test("event completion reports partial failure and can retry the remaining produ
   } });
   store.docs.set("comike_events/e", { name: "C109" });
   store.docs.set("comike_event_circles/ec", { eventId: "e", circleId: "c", createdBy: "Alice" });
-  for (let i = 0; i < 401; i++) store.docs.set(`comike_products/p${i}`, { circleId: "c", createdBy: "Alice", edition: "new" });
-  await assert.rejects(store.finishEvent("e", "Alice"), /400件は既刊に変更済み/);
+  addPlans(store, 101);
+  await assert.rejects(store.finishEvent("e", "Alice"), /100件は既刊に変更済み/);
   assert.equal(store.docs.get("comike_events/e").completedBy, undefined);
-  assert.equal(store.docs.get("comike_products/p400").edition, "new");
+  assert.equal(store.docs.get("comike_products/p100").edition, "new");
   assert.equal(await store.finishEvent("e", "Alice"), 1);
-  assert.equal(store.docs.get("comike_products/p400").edition, "existing");
-  assert.equal(store.docs.get("comike_events/e").completedBy.Alice, "time");
+  assert.equal(store.docs.get("comike_products/p100").edition, "existing");
+  assert.equal(store.docs.get("comike_events/e").completedBy.Alice.version, 2);
+  assert.equal((await store.reopenEvent("e", "Alice")).count, 101);
 });
 
 test("event completion rechecks products and membership before writing", async () => {
@@ -119,9 +144,25 @@ test("event completion rechecks products and membership before writing", async (
   store.docs.set("comike_event_circles/removed", { eventId: "e", circleId: "d", createdBy: "Alice" });
   store.docs.set("comike_products/edited", { circleId: "c", edition: "new", createdBy: "Alice" });
   store.docs.set("comike_products/removed", { circleId: "d", edition: "new", createdBy: "Alice" });
+  store.docs.set("comike_purchase_plans/p", { eventId: "e", eventCircleId: "kept", circleId: "c", productId: "edited", userName: "Alice" });
+  store.docs.set("comike_purchase_plans/q", { eventId: "e", eventCircleId: "removed", circleId: "d", productId: "removed", userName: "Alice" });
   assert.equal(await store.finishEvent("e", "Alice"), 0);
   assert.equal(store.docs.get("comike_products/edited").edition, "");
   assert.equal(store.docs.get("comike_products/removed").edition, "new");
+});
+
+test("undo preserves later manual edition edits and does not guess legacy history", async () => {
+  const store = await setup();
+  store.docs.set("comike_events/e", { completedBy: { Alice: { version: 2 } } });
+  store.docs.set("comike_products/p", { circleId: "c", edition: "existing", editionCompletionEvent: "e", createdBy: "Alice" });
+  await store.update("products", "p", { edition: "new" }, "Alice");
+  await store.update("products", "p", { edition: "existing" }, "Alice");
+  assert.equal((await store.reopenEvent("e", "Alice")).count, 0);
+  assert.equal(store.docs.get("comike_products/p").edition, "existing");
+  store.docs.set("comike_events/legacy", { completedBy: { Alice: "time" } });
+  store.docs.set("comike_products/legacy", { circleId: "c", edition: "existing", createdBy: "Alice" });
+  assert.equal((await store.reopenEvent("legacy", "Alice")).legacy, true);
+  assert.equal(store.docs.get("comike_products/legacy").edition, "existing");
 });
 
 test("events are shared while personal collections subscribe only to their creator", async () => {

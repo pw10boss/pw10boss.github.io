@@ -121,6 +121,10 @@ function historyText(productId) {
   return history.map((plan) => `${plan.status === "bought" ? "購入済み" : "完売"}: ${eventName(plan.eventId)}`).join(" / ");
 }
 
+function wasPurchased(productId) {
+  return ownPlans().some((plan) => plan.productId === productId && plan.status === "bought");
+}
+
 function setDisabled() {
   const disabled = !isSignedIn() || !storeReady || loaded.size !== types.length;
   document.querySelectorAll(".requires-login").forEach((button) => { button.disabled = disabled; });
@@ -151,7 +155,7 @@ function render() {
     <article class="card event-card">
       ${canManage(event) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event="${esc(event.id)}" aria-label="${esc(event.name)}を削除" title="イベントを削除">${removeIcon}</button>` : ""}
       <h2><button type="button" class="event-title" data-event="${esc(event.id)}">${esc(event.name)}</button></h2><p class="event-list-address">${addressLink(event.address)}</p>
-      <div class="card-actions"><button type="button" class="btn-secondary requires-login" data-finish-event="${esc(event.id)}" disabled>${isSignedIn() && event.completedBy?.[session.userName] ? "終了処理を再実行" : "イベント終了"}</button>${isSignedIn() && event.completedBy?.[session.userName] ? '<span class="muted">終了処理済み</span>' : ""}</div>
+      <div class="card-actions"><button type="button" class="btn-secondary requires-login" data-finish-event="${esc(event.id)}" disabled>${isSignedIn() && event.completedBy?.[session.userName] ? "イベント終了を取り消す" : "イベント終了"}</button>${isSignedIn() && event.completedBy?.[session.userName] ? '<span class="muted">終了処理済み</span>' : ""}</div>
     </article>`).join("")
     : '<p class="muted">イベントはまだ登録されていません。</p>';
   const activeCircles = data.circles.filter((circle) => !circle.deletedAt);
@@ -373,9 +377,9 @@ function updatePurchaseWarning() {
   }
   const entry = data.eventCircles.find((item) => item.id === planCircle);
   const name = $("planNewName").value.trim().toLowerCase();
-  const match = name && data.products.find((item) => item.circleId === entry?.circleId && item.name.trim().toLowerCase() === name);
-  $("purchaseWarning").textContent = match
-    ? `同名の商品が登録されています。${historyText(match.id)}` : "";
+  const matches = name ? data.products.filter((item) => item.circleId === entry?.circleId && item.name.trim().toLowerCase() === name) : [];
+  $("purchaseWarning").textContent = matches.length
+    ? `同名の商品が登録されています。${matches.map((item) => historyText(item.id)).filter(Boolean).join(" / ")}` : "";
 }
 
 function requireLogin() {
@@ -522,14 +526,25 @@ document.addEventListener("click", async (event) => {
     if (!requireLogin() || finishingEvent) return;
     const currentEvent = data.events.find((item) => item.id === button.dataset.finishEvent && !item.deletedAt);
     if (!currentEvent) { notify("イベントが見つかりません"); return; }
-    if (!confirm(`「${currentEvent.name}」の終了処理を行いますか？\nあなたがイベントに追加したサークルの新刊をすべて既刊に変更します。購入状態は変更されません。`)) return;
     const userName = session.userName;
+    const completion = currentEvent.completedBy?.[userName];
+    const message = completion
+      ? completion.version === 2
+        ? `「${currentEvent.name}」の終了を取り消しますか？\nこの終了処理で既刊にした商品を新刊に戻します。購入状態は変更されません。`
+        : `「${currentEvent.name}」の終了を取り消しますか？\n以前の終了処理は変更前の記録がないため、新刊には自動で戻せません。必要な商品は編集してください。購入状態は変更されません。`
+      : `「${currentEvent.name}」の終了処理を行いますか？\nこのイベントの購入予定に追加した新刊を既刊に変更します。購入状態は変更されません。`;
+    if (!confirm(message)) return;
     finishingEvent = true;
     clearError("finishEvent");
     setDisabled();
     try {
-      const count = await store.finishEvent(currentEvent.id, userName);
-      notify(`${userName}の終了処理が完了しました（${count}件を既刊に変更）`);
+      if (completion) {
+        const result = await store.reopenEvent(currentEvent.id, userName);
+        notify(result.legacy ? "終了を取り消しました。以前の商品は手動で編集してください" : `終了を取り消しました（${result.count}件を新刊に変更）`);
+      } else {
+        const count = await store.finishEvent(currentEvent.id, userName);
+        notify(`${userName}の終了処理が完了しました（${count}件を既刊に変更）`);
+      }
     } catch (error) {
       const message = error.message || "終了処理に失敗しました。通信状況を確認してください";
       showError("finishEvent", message, error);
@@ -690,7 +705,7 @@ document.addEventListener("click", async (event) => {
     if (!entry) return;
     $("planProduct").innerHTML = option("", "選択してください") +
       options(data.products.filter((item) => item.circleId === entry.circleId && !item.deletedAt).sort(compareNewFirst), (item) =>
-        `${editionLabel(item.edition) ? `【${editionLabel(item.edition)}】` : ""}${item.name} (${yen(item.price)})`) +
+        `${wasPurchased(item.id) ? "【購入済み】" : ""}${editionLabel(item.edition) ? `【${editionLabel(item.edition)}】` : ""}${item.name} (${yen(item.price)})`) +
       option("__new", "＋ 新規商品");
     updateNewProductFields();
     modal("planModal");
@@ -804,7 +819,7 @@ async function initialize() {
     showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
   }
   try {
-    store = await import("./store.mjs?v=0.1.10");
+    store = await import("./store.mjs?v=0.1.11");
     storeReady = true;
     connectPlans();
     connectPersonalData();
