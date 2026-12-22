@@ -2,7 +2,7 @@ body { background: #f6f3ee; line-height: 1.5; padding-bottom: calc(80px + env(sa
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 .content { width: min(100% - 32px, 860px); margin: 0 auto; padding: 18px 0 30px; }
-.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0; padding: 16px 20px; border-radius: 14px; background: #1c1917; color: #fff; box-shadow: 0 2px 10px rgba(28,25,23,0.06); }
 .section-heading { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .section-head h1 { min-width: 0; margin: 0; font-size: 1.3rem; overflow-wrap: anywhere; }
 .sync-pill { font-size: 0.75rem; padding: 5px 10px; border-radius: 999px; background: #dcfce7; color: #15803d; font-weight: 700; }
@@ -118,4 +118,6 @@ body.event-open { padding-bottom: calc(136px + env(safe-area-inset-bottom)); }
   .home-brand { font-size: 0.85rem; gap: 4px; }
   .home-version { font-size: 0.58rem; }
   .brand-mark { width: 30px; height: 30px; }
+  .section-head { padding: 16px 12px; gap: 8px; }
+  .section-heading { gap: 6px; }
 }
