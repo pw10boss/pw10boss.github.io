@@ -63,6 +63,10 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .event-circle-remove { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 1px solid #fecdd3; border-radius: 50%; background: #fff1f2; color: #be123c; }
 .event-circle-remove svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .circle-card-details { min-width: 0; }
+.circle-avatar-button { padding: 0; border: 0; border-radius: 50%; background: none; }
+.memo-text { white-space: pre-wrap; }
+.memo-image { display: block; max-width: 100%; max-height: 360px; width: auto; height: auto; margin: 8px 0; border-radius: 8px; object-fit: contain; }
+.memo-image[hidden] { display: none; }
 .field textarea { min-height: 72px; resize: vertical; }
 .bottom-nav { position: fixed; z-index: 20; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; background: #fff; border-top: 1px solid #e5dfd7; padding-bottom: env(safe-area-inset-bottom); }
 .bottom-nav button { flex: 1; max-width: 210px; padding: 7px 4px; display: grid; place-items: center; border: 0; background: transparent; color: #6b645e; font-size: 1rem; }

@@ -8,12 +8,13 @@ const collections = {
   circles: "comike_circles",
   products: "comike_products",
   eventCircles: "comike_event_circles",
-  plans: "comike_purchase_plans"
+  plans: "comike_purchase_plans",
+  memos: "comike_memos"
 };
 const reference = (type) => collection(db, collections[type]);
 
 export function subscribe(type, userName, onUpdate, onError) {
-  if (!["events", "circles", "products", "eventCircles"].includes(type)) throw new Error("データの種類を確認してください");
+  if (!["events", "circles", "products", "eventCircles", "memos"].includes(type)) throw new Error("データの種類を確認してください");
   if (type !== "events" && !userName) throw new Error("登録者が確認できません");
   const source = type === "events" ? reference(type) : query(reference(type), where("createdBy", "==", userName));
   return onSnapshot(source, (snapshot) => {
@@ -28,7 +29,7 @@ export function subscribePlans(userName, onUpdate, onError) {
 }
 
 export async function create(type, data, userName) {
-  const owner = ["events", "circles", "products"].includes(type);
+  const owner = ["events", "circles", "products", "memos"].includes(type);
   if (owner && !userName) throw new Error("登録者が確認できません");
   await addDoc(reference(type), {
     ...data,
@@ -38,13 +39,13 @@ export async function create(type, data, userName) {
 }
 
 export async function update(type, id, data, userName) {
-  if (!["circles", "products"].includes(type)) throw new Error("このデータは編集できません");
+  if (!["circles", "products", "memos"].includes(type)) throw new Error("このデータは編集できません");
   const item = doc(reference(type), id);
   await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(item);
     if (!snapshot.exists() || snapshot.data().deletedAt ||
-        (snapshot.data().createdBy !== userName && userName !== "ADMIN")) {
-      throw new Error("自分が登録したデータ、またはADMINのみ編集できます");
+        (snapshot.data().createdBy !== userName && (type === "memos" || userName !== "ADMIN"))) {
+      throw new Error(type === "memos" ? "自分のメモのみ編集できます" : "自分が登録したデータ、またはADMINのみ編集できます");
     }
     const changedEdition = type === "products" &&
       ((Object.hasOwn(data, "edition") && data.edition !== snapshot.data().edition) ||
@@ -56,15 +57,16 @@ export async function update(type, id, data, userName) {
 }
 
 export async function remove(type, id, userName) {
-  if (!["events", "circles", "products"].includes(type) || !userName) throw new Error("削除できません");
+  if (!["events", "circles", "products", "memos"].includes(type) || !userName) throw new Error("削除できません");
   const item = doc(reference(type), id);
   await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(item);
     if (!snapshot.exists() || snapshot.data().deletedAt ||
-        (snapshot.data().createdBy !== userName && userName !== "ADMIN")) {
-      throw new Error("自分が登録したデータ、またはADMINのみ削除できます");
+        (snapshot.data().createdBy !== userName && (type === "memos" || userName !== "ADMIN"))) {
+      throw new Error(type === "memos" ? "自分のメモのみ削除できます" : "自分が登録したデータ、またはADMINのみ削除できます");
     }
-    transaction.update(item, { deletedAt: serverTimestamp() });
+    if (type === "memos") transaction.delete(item);
+    else transaction.update(item, { deletedAt: serverTimestamp() });
   });
 }
 

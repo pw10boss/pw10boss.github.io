@@ -169,12 +169,25 @@ test("events are shared while personal collections subscribe only to their creat
   const store = await setup();
   store.subscribe("events", "", () => {}, () => {});
   assert.equal(store.subscriptions[0].ref.name, "comike_events");
-  for (const [index, type] of ["circles", "products", "eventCircles"].entries()) {
+  for (const [index, type] of ["circles", "products", "eventCircles", "memos"].entries()) {
     store.subscribe(type, "Alice", () => {}, () => {});
     assert.equal(store.subscriptions[index + 1].ref.condition[0], "createdBy");
     assert.equal(store.subscriptions[index + 1].ref.condition[2], "Alice");
     assert.throws(() => store.subscribe(type, "", () => {}, () => {}), /登録者/);
   }
+});
+
+test("memos are created and managed only by their creator", async () => {
+  const store = await setup();
+  await assert.rejects(store.create("memos", { text: "メモ" }, ""), /登録者/);
+  await store.create("memos", { text: "頼まれたもの", image: "photo" }, "Alice");
+  assert.equal(store.docs.get("comike_memos/new1").createdBy, "Alice");
+  await assert.rejects(store.update("memos", "new1", { text: "変更" }, "Bob"), /自分のメモ/);
+  await assert.rejects(store.remove("memos", "new1", "ADMIN"), /自分のメモ/);
+  await store.update("memos", "new1", { text: "変更", image: "" }, "Alice");
+  assert.equal(store.docs.get("comike_memos/new1").text, "変更");
+  await store.remove("memos", "new1", "Alice");
+  assert.equal(store.docs.has("comike_memos/new1"), false);
 });
 
 test("purchase plans subscribe to the selected user, not other users", async () => {

@@ -1,18 +1,21 @@
 import { calculateBudget, compareNames, compareNewFirst, editionLabel, escapeHtml as esc, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.18";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
+import { compressMemoImage } from "./memo-image.mjs?v=0.1.21";
 
 const $ = (id) => document.getElementById(id);
 const removeIcon = '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>';
-const data = { events: [], circles: [], products: [], eventCircles: [], plans: [] };
+const data = { events: [], circles: [], products: [], eventCircles: [], plans: [], memos: [] };
 let store;
 let session = { userName: "ゲスト", ready: false };
 let activeEvent = "";
+let activeCircle = "";
 let activeDay = 0;
 let activeTab = "events";
 let planCircle = "";
 let editingCircle = "";
 let editingCircleRecord = "";
 let editingProductRecord = "";
+let editingMemoRecord = "";
 let selectedEventCircle = "";
 let unsubscribePlans;
 let plansUser = "";
@@ -26,7 +29,8 @@ const personalSubscriptions = [];
 const loaded = new Set();
 const failures = new Map();
 const types = ["events", "circles", "products", "eventCircles"];
-const personalTypes = ["circles", "products", "eventCircles"];
+const personalTypes = ["circles", "products", "eventCircles", "memos"];
+const memoImage = { data: "", processing: false, failed: false, requestId: 0 };
 const avatarStates = {
   circle: { data: "", processing: false, failed: false, requestId: 0 },
   eventCircle: { data: "", processing: false, failed: false, requestId: 0 }
@@ -126,10 +130,11 @@ function wasPurchased(productId) {
 }
 
 function setDisabled() {
-  const disabled = !isSignedIn() || !storeReady || loaded.size !== types.length;
+  const disabled = !isSignedIn() || !storeReady || !types.every((type) => loaded.has(type));
   document.querySelectorAll(".requires-login").forEach((button) => { button.disabled = disabled; });
+  document.querySelectorAll(".requires-memo").forEach((button) => { button.disabled = disabled || !loaded.has("memos"); });
   document.querySelectorAll("[data-finish-event]").forEach((button) => { button.disabled = disabled || finishingEvent; });
-  $("syncStatus").textContent = failures.size ? "同期エラー" : loaded.size < types.length
+  $("syncStatus").textContent = failures.size ? "同期エラー" : !types.every((type) => loaded.has(type))
     ? "データを読み込み中です..." : isSignedIn() && !plansReady ? "購入予定を読み込み中です..." : "Firestore同期済み";
 }
 
@@ -140,10 +145,16 @@ function render() {
     for (const id of ["eventCircleModal", "planModal", "budgetModal"]) modal(id, false);
     notify("イベントは一覧から削除されました");
   }
-  setDisabled();
-  for (const [tab, id] of [["events", "eventsView"], ["circles", "circlesView"], ["products", "productsView"]]) {
-    $(id).hidden = activeTab !== tab || Boolean(activeEvent);
+  if (activeCircle && data.circles.some((circle) => circle.id === activeCircle && circle.deletedAt)) {
+    activeCircle = "";
+    modal("productModal", false);
+    notify("サークルは一覧から削除されました");
   }
+  setDisabled();
+  $("eventsView").hidden = activeTab !== "events" || Boolean(activeEvent);
+  $("circlesView").hidden = activeTab !== "circles" || Boolean(activeCircle);
+  $("productsView").hidden = activeTab !== "circles" || !activeCircle;
+  $("memosView").hidden = activeTab !== "memos";
   $("eventView").hidden = !activeEvent;
   document.querySelectorAll("[data-tab]").forEach((button) => button.classList.toggle("active", button.dataset.tab === activeTab));
   const showBudget = Boolean(activeEvent) && isSignedIn() && plansReady;
@@ -160,13 +171,14 @@ function render() {
     : '<p class="muted">イベントはまだ登録されていません。</p>';
   const activeCircles = data.circles.filter((circle) => !circle.deletedAt);
   const activeProducts = data.products.filter((product) =>
-    !product.deletedAt && data.circles.some((circle) => circle.id === product.circleId)).sort(compareNewFirst);
+    !product.deletedAt && product.circleId === activeCircle).sort(compareNewFirst);
   $("circlesList").innerHTML = activeCircles.length ? activeCircles.map((circle) => `
-    <article class="card"><div class="circle-card-head">${circleAvatarHtml(circle, "circle-avatar-image")}<div class="circle-card-details"><h2>${esc(circle.name)}</h2><p class="muted">${authorHtml(circle)}</p></div></div>
+    <article class="card"><div class="circle-card-head"><button type="button" class="circle-avatar-button" data-circle="${esc(circle.id)}" aria-label="${esc(circle.name)}の同人誌を表示">${circleAvatarHtml(circle, "circle-avatar-image")}</button><div class="circle-card-details"><h2><button type="button" class="event-title" data-circle="${esc(circle.id)}">${esc(circle.name)}</button></h2><p class="muted">${authorHtml(circle)}</p></div></div>
       ${canManage(circle) ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-circle="${esc(circle.id)}">編集</button>
       ${(isAdmin() || circle.createdBy === session.userName) ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-circle="${esc(circle.id)}">削除</button>` : ""}</div>` : ""}
     </article>`).join("")
     : '<p class="muted">サークルはまだ登録されていません。</p>';
+  $("productsTitle").textContent = `${circleName(activeCircle)}の同人誌`;
   $("productsList").innerHTML = activeProducts.length ? activeProducts.map((product) => `
     <article class="card"><h2>${editionBadge(product)}${esc(product.name)}</h2><p>${esc(circleName(product.circleId))} · ${esc(product.type)} · ${yen(product.price)}</p>
     ${historyText(product.id) ? `<p class="warning">${esc(historyText(product.id))}</p>` : ""}
@@ -174,6 +186,13 @@ function render() {
     ${(isAdmin() || product.createdBy === session.userName) ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-product="${esc(product.id)}">削除</button>` : ""}</div>` : ""}
     </article>`).join("")
     : '<p class="muted">商品はまだ登録されていません。</p>';
+  const memos = [...data.memos].sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+  $("memosList").innerHTML = memos.length ? memos.map((memo) => `
+    <article class="card">
+      ${memo.text ? `<p class="memo-text">${esc(memo.text)}</p>` : ""}
+      ${memo.image ? `<img class="memo-image" src="${esc(memo.image)}" alt="メモの写真" />` : ""}
+      <div class="card-actions"><button type="button" class="btn-secondary requires-login requires-memo" data-edit-memo="${esc(memo.id)}">編集</button><button type="button" class="btn-danger-ghost requires-login requires-memo" data-remove-memo="${esc(memo.id)}">削除</button></div>
+    </article>`).join("") : '<p class="muted">メモはまだありません。</p>';
   setDisabled();
   if (!activeEvent) return;
   const event = data.events.find((item) => item.id === activeEvent);
@@ -373,6 +392,47 @@ function setupAvatarInput(key) {
   });
 }
 
+function updateMemoImagePreview() {
+  const preview = $("memoImagePreview");
+  preview.hidden = !memoImage.data;
+  if (memoImage.data) preview.src = memoImage.data;
+  else preview.removeAttribute("src");
+  $("clearMemoImage").hidden = !memoImage.data && !memoImage.processing && !memoImage.failed;
+}
+
+function resetMemoImage(image = "") {
+  memoImage.requestId++;
+  memoImage.data = image;
+  memoImage.processing = false;
+  memoImage.failed = false;
+  $("memoImageInput").value = "";
+  updateMemoImagePreview();
+}
+
+$("memoImageInput").addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const requestId = ++memoImage.requestId;
+  memoImage.processing = true;
+  memoImage.failed = false;
+  updateMemoImagePreview();
+  try {
+    const image = await compressMemoImage(file);
+    if (requestId === memoImage.requestId) memoImage.data = image;
+  } catch (error) {
+    if (requestId !== memoImage.requestId) return;
+    console.error(error);
+    memoImage.failed = true;
+    notify(error.message || "写真を読み込めませんでした");
+  } finally {
+    if (requestId === memoImage.requestId) {
+      memoImage.processing = false;
+      updateMemoImagePreview();
+    }
+  }
+});
+$("clearMemoImage").addEventListener("click", () => resetMemoImage());
+
 function updateNewProductFields() {
   const isNew = $("planProduct").value === "__new";
   const product = productById($("planProduct").value);
@@ -408,7 +468,7 @@ function renderProductSuggestions() {
 }
 
 function requireLogin() {
-  if (isSignedIn() && storeReady && loaded.size === types.length) return true;
+  if (isSignedIn() && storeReady && types.every((type) => loaded.has(type))) return true;
   notify("ログインとデータの読み込みが必要です");
   return false;
 }
@@ -440,6 +500,10 @@ function attachForm(id, handler) {
       notify("画像を読み込めませんでした。別の画像を選ぶか、消去してください");
       return;
     }
+    if (id === "memoForm" && (memoImage.processing || memoImage.failed)) {
+      notify(memoImage.processing ? "写真を処理中です。完了してから保存してください" : "写真を選び直すか、消去してください");
+      return;
+    }
     if (id === "eventCircleForm" && !editingCircle && !selectedEventCircle) {
       $("eventCircleSelectionError").hidden = false;
       return;
@@ -451,6 +515,7 @@ function attachForm(id, handler) {
       if (avatarKey) resetAvatar(avatarKey);
       if (id === "circleForm") editingCircleRecord = "";
       if (id === "productForm") editingProductRecord = "";
+      if (id === "memoForm") { editingMemoRecord = ""; resetMemoImage(); }
       modal($(id).closest(".modal-backdrop").id, false);
       notify("保存しました");
     } catch (error) {
@@ -489,6 +554,15 @@ attachForm("productForm", () => {
   return editingProductRecord
     ? store.update("products", editingProductRecord, values, session.userName)
     : store.create("products", values, session.userName);
+});
+attachForm("memoForm", () => {
+  if (!loaded.has("memos")) throw new Error("メモを読み込み中です");
+  const text = $("memoText").value.trim();
+  if (!text && !memoImage.data) throw new Error("メモまたは写真を入力してください");
+  const values = { text, image: memoImage.data };
+  return editingMemoRecord
+    ? store.update("memos", editingMemoRecord, values, session.userName)
+    : store.create("memos", values, session.userName);
 });
 attachForm("eventCircleForm", () => {
   const event = data.events.find((item) => item.id === activeEvent);
@@ -555,11 +629,19 @@ document.addEventListener("click", async (event) => {
   if (button.dataset.tab) {
     activeTab = button.dataset.tab;
     activeEvent = "";
+    activeCircle = "";
     activeDay = 0;
     render();
     return;
   }
   if (button.id === "backEvents") { activeEvent = ""; activeDay = 0; render(); return; }
+  if (button.id === "backCircles") { activeCircle = ""; render(); return; }
+  if (button.dataset.circle) {
+    if (!data.circles.some((circle) => circle.id === button.dataset.circle && !circle.deletedAt)) return;
+    activeCircle = button.dataset.circle;
+    render();
+    return;
+  }
   if (button.dataset.event) { activeEvent = button.dataset.event; activeDay = 0; activeTab = "events"; render(); return; }
   if (button.dataset.eventDay) { activeDay = Number(button.dataset.eventDay); render(); return; }
   if (button.dataset.finishEvent) {
@@ -623,8 +705,16 @@ document.addEventListener("click", async (event) => {
       $("productForm").reset();
       $("productCircle").innerHTML = option("", "選択してください") +
         options(data.circles.filter((item) => !item.deletedAt), (item) => item.name);
+      $("productCircle").value = activeCircle;
       $("productModalTitle").textContent = "商品登録";
       $("productSubmit").textContent = "登録";
+    }
+    if (button.dataset.open === "memoModal") {
+      if (!loaded.has("memos")) { notify("メモを読み込み中です"); return; }
+      editingMemoRecord = "";
+      $("memoForm").reset();
+      resetMemoImage();
+      $("memoModalTitle").textContent = "メモ追加";
     }
     modal(button.dataset.open);
     return;
@@ -664,6 +754,28 @@ document.addEventListener("click", async (event) => {
     $("productModalTitle").textContent = "商品情報の編集";
     $("productSubmit").textContent = "保存";
     modal("productModal");
+    return;
+  }
+  if (button.dataset.editMemo) {
+    if (!requireLogin() || !loaded.has("memos")) return;
+    const memo = data.memos.find((item) => item.id === button.dataset.editMemo && item.createdBy === session.userName);
+    if (!memo) return;
+    editingMemoRecord = memo.id;
+    $("memoForm").reset();
+    $("memoText").value = memo.text || "";
+    resetMemoImage(memo.image || "");
+    $("memoModalTitle").textContent = "メモの編集";
+    modal("memoModal");
+    return;
+  }
+  if (button.dataset.removeMemo) {
+    if (!requireLogin() || !loaded.has("memos")) return;
+    const memo = data.memos.find((item) => item.id === button.dataset.removeMemo && item.createdBy === session.userName);
+    if (!memo || !confirm("このメモと写真を削除しますか？")) return;
+    button.disabled = true;
+    try { await store.remove("memos", memo.id, session.userName); notify("メモを削除しました"); }
+    catch (error) { console.error(error); notify(error.message || "メモを削除できませんでした"); }
+    finally { button.disabled = false; }
     return;
   }
   if (button.dataset.removeEvent) {
@@ -822,6 +934,9 @@ function connectPersonalData() {
   const next = isSignedIn() && store ? session.userName : "";
   if (next === personalUser) return;
   personalUser = next;
+  activeCircle = "";
+  editingMemoRecord = "";
+  resetMemoImage();
   const generation = ++personalGeneration;
   personalSubscriptions.splice(0).forEach((unsubscribe) => unsubscribe());
   for (const type of personalTypes) {
@@ -830,7 +945,7 @@ function connectPersonalData() {
     clearError(type);
   }
   clearError("finishEvent");
-  for (const id of ["circleModal", "productModal", "eventCircleModal", "planModal", "budgetModal"]) modal(id, false);
+  for (const id of ["circleModal", "productModal", "eventCircleModal", "planModal", "budgetModal", "memoModal"]) modal(id, false);
   if (!next) {
     personalTypes.forEach((type) => loaded.add(type));
     return;
@@ -846,7 +961,7 @@ function connectPersonalData() {
       if (generation !== personalGeneration) return;
       data[type] = [];
       loaded.delete(type);
-      showError(type, "データを取得できませんでした。再読み込みしてください。", error);
+      showError(type, type === "memos" ? "メモを取得できませんでした。通信状況やFirestoreの設定を確認してください。" : "データを取得できませんでした。再読み込みしてください。", error);
       render();
     }));
   }
@@ -874,7 +989,7 @@ async function initialize() {
     showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
   }
   try {
-    store = await import("./store.mjs?v=0.1.11");
+    store = await import("./store.mjs?v=0.1.12");
     storeReady = true;
     connectPlans();
     connectPersonalData();
