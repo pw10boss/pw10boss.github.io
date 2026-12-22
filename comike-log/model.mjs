@@ -86,6 +86,28 @@ export function locationsForDay(locations, day) {
   });
 }
 
+export function compareEventCircles(first, second, circles, sortBy = "location", day = 0) {
+  const firstCircle = circles.get(first.circleId) || {};
+  const secondCircle = circles.get(second.circleId) || {};
+  const location = (entry) => {
+    const values = day ? locationsForDay(entry.locations, day) : (entry.locations || []);
+    return values.map((value) => {
+      const text = String(value).normalize("NFKC");
+      return (day ? text.replace(/^\s*\d{1,2}日目(?:\s+|$)/, "") : text).trim();
+    })
+      .filter(Boolean).sort(nameCollator.compare)[0] || "";
+  };
+  const compare = (a, b) => {
+    const left = String(a || "").trim(), right = String(b || "").trim();
+    return Number(!left) - Number(!right) || nameCollator.compare(left, right);
+  };
+  const primary = sortBy === "name" ? compare(firstCircle.name, secondCircle.name)
+    : sortBy === "author" ? compare(firstCircle.author, secondCircle.author)
+    : compare(location(first), location(second));
+  return primary || compare(firstCircle.name, secondCircle.name) ||
+    compare(firstCircle.author, secondCircle.author) || nameCollator.compare(first.id, second.id);
+}
+
 function normalizeCircleLabel(value) {
   return String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }

@@ -1,6 +1,35 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBudget, compareEventDates, compareNames, compareNewFirst, editionLabel, eventDatePassed, eventDates, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, editionLabel, eventDatePassed, eventDates, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+
+test("event circles sort by location, name or author and put missing values last", () => {
+  const circles = new Map([
+    ["a", { name: "さくら", author: "あおい" }], ["b", { name: "あかね", author: "さくら" }],
+    ["c", { name: "かえで", author: "" }]
+  ]);
+  const entries = [
+    { id: "a", circleId: "a", locations: ["東A-10b", "東A-20"] },
+    { id: "b", circleId: "b", locations: ["東Ａ-２b"] },
+    { id: "c", circleId: "c", locations: [] }
+  ];
+  const sort = (mode) => [...entries].sort((a, b) => compareEventCircles(a, b, circles, mode)).map((item) => item.id);
+  assert.deepEqual(sort("location"), ["b", "a", "c"]);
+  assert.deepEqual(sort("name"), ["b", "c", "a"]);
+  assert.deepEqual(sort("author"), ["a", "b", "c"]);
+  assert.deepEqual(entries[0].locations, ["東A-10b", "東A-20"]);
+});
+
+test("multi-day location sorting uses the selected day and handles unset locations", () => {
+  const circles = new Map([["a", { name: "あ" }], ["b", { name: "い" }], ["c", { name: "う" }]]);
+  const entries = [
+    { id: "a", circleId: "a", locations: ["1日目 東A-20", "2日目 東A-1"] },
+    { id: "b", circleId: "b", locations: ["1日目 東A-2", "2日目 東A-10"] },
+    { id: "c", circleId: "c", locations: ["1日目", "2日目 東A-3"] }
+  ];
+  const sort = (day) => [...entries].sort((a, b) => compareEventCircles(a, b, circles, "location", day)).map((item) => item.id);
+  assert.deepEqual(sort(1), ["b", "a", "c"]);
+  assert.deepEqual(sort(2), ["a", "c", "b"]);
+});
 
 test("events sort by newest start date, with undated and invalid events last", () => {
   const events = [{ id: "none" }, { id: "old", startDate: "2025-01-01" },
