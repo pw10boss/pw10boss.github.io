@@ -150,8 +150,14 @@ function setDisabled() {
   const disabled = !isSignedIn() || !storeReady || !types.every((type) => loaded.has(type));
   document.querySelectorAll(".requires-login").forEach((button) => { button.disabled = disabled; });
   document.querySelectorAll(".requires-memo").forEach((button) => { button.disabled = disabled || !loaded.has("memos"); });
-  $("syncStatus").textContent = failures.size ? "同期エラー" : !types.every((type) => loaded.has(type))
+  const syncing = !types.every((type) => loaded.has(type)) || (isSignedIn() && !plansReady);
+  const status = failures.size ? "同期エラー" : !types.every((type) => loaded.has(type))
     ? "データを読み込み中です..." : isSignedIn() && !plansReady ? "購入予定を読み込み中です..." : "Firestore同期済み";
+  document.querySelectorAll(".sync-pill").forEach((pill) => {
+    if (pill.textContent !== status) pill.textContent = status;
+    pill.classList.toggle("syncing", !failures.size && syncing);
+    pill.classList.toggle("sync-error", Boolean(failures.size));
+  });
 }
 
 function render() {

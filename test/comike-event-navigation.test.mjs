@@ -30,7 +30,8 @@ async function setup(userName, compress = async () => "data:image/jpeg;base64,ne
   const context = {
     ...model, defaultEventDay: (event) => model.defaultEventDay(event, now), esc: model.escapeHtml, compressAvatarImage() {}, compressMemoImage: compress,
     document: {
-      getElementById: element, querySelectorAll: () => [],
+      getElementById: element, querySelectorAll: (selector) => selector === ".sync-pill"
+        ? Array.from({ length: 5 }, (_, i) => element(`sync-pill-${i}`)) : [],
       addEventListener(type, handler) { handlers[type] = handler; },
       body: { classList: { toggle() {} } }
     },
@@ -71,10 +72,41 @@ async function setup(userName, compress = async () => "data:image/jpeg;base64,ne
       render();
     };
     globalThis.setStore = (value) => { store = value; };
+    globalThis.setSyncScenario = (ready, plansLoaded, error) => {
+      loaded.clear();
+      if (ready) types.forEach((type) => loaded.add(type));
+      plansReady = plansLoaded;
+      if (error) failures.set("test", error);
+      else failures.delete("test");
+      render();
+    };
   `, context);
   context.show();
-  return { element, handlers, show: context.show, prepareCircle: context.prepareCircle, setScenario: context.setScenario, setPlanStatus: context.setPlanStatus, setStore: context.setStore };
+  return { element, handlers, show: context.show, prepareCircle: context.prepareCircle, setScenario: context.setScenario, setPlanStatus: context.setPlanStatus, setStore: context.setStore, setSyncScenario: context.setSyncScenario };
 }
+
+test("sync indicators accompany every view heading and reflect loading, errors, and recovery", async () => {
+  const html = await readFile(new URL("../comike-log/index.html", import.meta.url), "utf8");
+  for (const id of ["eventsView", "circlesView", "productsView", "memosView", "eventView"]) {
+    const section = html.match(new RegExp(`<section id="${id}"[^>]*>([\\s\\S]*?)</section>`))[1];
+    assert.match(section, /<div class="section-heading"><h1[^>]*>[^<]*<\/h1><span class="sync-pill syncing" role="status">/);
+  }
+  const app = await setup("Alice");
+  for (const [ready, plansLoaded, error, text, syncing, failed] of [
+    [false, false, "", "データを読み込み中です...", true, false],
+    [true, false, "", "購入予定を読み込み中です...", true, false],
+    [true, true, "failed", "同期エラー", false, true],
+    [true, true, "", "Firestore同期済み", false, false]
+  ]) {
+    app.setSyncScenario(ready, plansLoaded, error);
+    for (let i = 0; i < 5; i++) {
+      const pill = app.element(`sync-pill-${i}`);
+      assert.equal(pill.textContent, text);
+      assert.equal(pill.classList.contains("syncing"), syncing);
+      assert.equal(pill.classList.contains("sync-error"), failed);
+    }
+  }
+});
 
 test("event title and circle list both open the same event, while edit is owner-only", async () => {
   for (const user of ["Alice", "ゲスト"]) {

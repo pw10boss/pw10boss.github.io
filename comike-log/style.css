@@ -3,7 +3,11 @@ button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 .content { width: min(100% - 32px, 860px); margin: 0 auto; padding: 18px 0 30px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0; }
+.section-heading { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .section-head h1 { min-width: 0; margin: 0; font-size: 1.3rem; overflow-wrap: anywhere; }
+.sync-pill { font-size: 0.75rem; padding: 5px 10px; border-radius: 999px; background: #dcfce7; color: #15803d; font-weight: 700; }
+.sync-pill.syncing { background: #fef3c7; color: #92400e; }
+.sync-pill.sync-error { background: #fff1f2; color: #be123c; }
 .card-list { display: grid; gap: 12px; }
 .card { padding: 14px; border: 1px solid #e5dfd7; border-radius: 14px; background: #fff; box-shadow: 0 2px 10px rgba(28,25,23,0.06); overflow-wrap: anywhere; }
 .card h2, .card h3 { margin: 0 0 6px; font-size: 1.1rem; }
@@ -23,7 +27,7 @@ button { cursor: pointer; }
 .event-day-row label { display: block; min-width: 0; }
 .event-day-row select, .event-day-row input { width: 100%; }
 .card p { margin: 4px 0; }
-.muted, #syncStatus { color: #6b645e; font-size: 0.82rem; }
+.muted { color: #6b645e; font-size: 0.82rem; }
 .error { color: #b91c1c; }
 .warning { color: #b45309; font-size: 0.84rem; font-weight: 700; }
 .product-history { font-size: 0.84rem; font-weight: 700; }

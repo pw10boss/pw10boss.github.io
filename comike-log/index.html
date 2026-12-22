@@ -1,44 +1,43 @@
 <!doctype html>
-<html lang="ja" data-app-id="comike" data-app-version="v0.1.44">
+<html lang="ja" data-app-id="comike" data-app-version="v0.1.45">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#1c1917" />
   <title>コミケ帳</title>
   <link rel="stylesheet" href="/home/style.css?v=6" />
-  <link rel="stylesheet" href="./style.css?v=0.1.40" />
+  <link rel="stylesheet" href="./style.css?v=0.1.45" />
 </head>
 <body>
   <header class="shell-header">
-    <div class="brand-area"><a class="home-brand" href="/home/" title="HOMEへ戻る"><span class="brand-mark">本</span><span>コミケ帳</span></a><span class="home-version">v0.1.44（開発中）</span></div>
+    <div class="brand-area"><a class="home-brand" href="/home/" title="HOMEへ戻る"><span class="brand-mark">本</span><span>コミケ帳</span></a><span class="home-version">v0.1.45（開発中）</span></div>
     <div class="header-actions">
       <button type="button" class="report-button" id="openBugReportsBtn" disabled title="ログインすると利用できます">Report</button>
       <button type="button" class="user-pill-btn" id="openAccountBtn" aria-label="アカウント切り替え・登録"><span class="user-avatar-sm">ゲ</span></button>
     </div>
   </header>
   <main class="content">
-    <p id="syncStatus" role="status">データを読み込み中です...</p>
     <p id="appError" class="error" role="alert"></p>
     <section id="eventsView">
-      <div class="section-head"><h1>イベント一覧</h1><button class="btn-primary btn-add-circle requires-login" type="button" data-open="eventModal" aria-label="イベント登録" title="イベント登録" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button></div>
+      <div class="section-head"><div class="section-heading"><h1>イベント一覧</h1><span class="sync-pill syncing" role="status">データを読み込み中です...</span></div><button class="btn-primary btn-add-circle requires-login" type="button" data-open="eventModal" aria-label="イベント登録" title="イベント登録" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button></div>
       <div id="eventsList" class="card-list"></div>
     </section>
     <section id="circlesView" hidden>
-      <div class="section-head"><h1>サークル一覧</h1><button class="btn-primary btn-add-circle requires-login" type="button" data-open="circleModal" aria-label="サークル登録" title="サークル登録" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button></div>
+      <div class="section-head"><div class="section-heading"><h1>サークル一覧</h1><span class="sync-pill syncing" role="status">データを読み込み中です...</span></div><button class="btn-primary btn-add-circle requires-login" type="button" data-open="circleModal" aria-label="サークル登録" title="サークル登録" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button></div>
       <div id="circlesList" class="card-list"></div>
     </section>
     <section id="productsView" hidden>
       <button type="button" class="btn-secondary" id="backCircles">← サークル一覧</button>
-      <div class="section-head"><h1 id="productsTitle">同人誌一覧</h1><button class="btn-primary btn-add-circle requires-login" type="button" data-open="productModal" aria-label="商品登録" title="商品登録" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button></div>
+      <div class="section-head"><div class="section-heading"><h1 id="productsTitle">同人誌一覧</h1><span class="sync-pill syncing" role="status">データを読み込み中です...</span></div><button class="btn-primary btn-add-circle requires-login" type="button" data-open="productModal" aria-label="商品登録" title="商品登録" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button></div>
       <div id="productsList" class="card-list"></div>
     </section>
     <section id="memosView" hidden>
-      <div class="section-head"><h1>メモ</h1><button class="btn-primary btn-add-circle requires-login requires-memo" type="button" data-open="memoModal" aria-label="メモ追加" title="メモ追加" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button></div>
+      <div class="section-head"><div class="section-heading"><h1>メモ</h1><span class="sync-pill syncing" role="status">データを読み込み中です...</span></div><button class="btn-primary btn-add-circle requires-login requires-memo" type="button" data-open="memoModal" aria-label="メモ追加" title="メモ追加" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button></div>
       <div id="memosList" class="card-list"></div>
     </section>
     <section id="eventView" hidden>
       <button type="button" class="btn-secondary" id="backEvents">← イベント一覧</button>
-      <div class="section-head"><h1 id="eventTitle"></h1><button class="btn-primary btn-add-circle requires-login" type="button" id="addEventCircle" aria-label="サークル追加" title="サークル追加" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button></div>
+      <div class="section-head"><div class="section-heading"><h1 id="eventTitle"></h1><span class="sync-pill syncing" role="status">データを読み込み中です...</span></div><button class="btn-primary btn-add-circle requires-login" type="button" id="addEventCircle" aria-label="サークル追加" title="サークル追加" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button></div>
       <p id="eventAddress"></p>
       <div class="event-filter-bar">
         <div id="eventDays" class="event-days" aria-label="開催日を選択" hidden></div>
@@ -150,6 +149,6 @@
     <div id="budgetDetail"></div>
     <div class="modal-foot"><button class="btn-secondary" type="button" data-close="budgetModal">閉じる</button></div>
   </div></div>
-  <script type="module" src="./app.mjs?v=0.1.44"></script>
+  <script type="module" src="./app.mjs?v=0.1.45"></script>
 </body>
 </html>
