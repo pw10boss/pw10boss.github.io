@@ -156,6 +156,12 @@ export function displayLocationPairs(pairs) {
   }).filter(Boolean))];
 }
 
+export function firstParticipationDay(entry) {
+  const days = getLocationPairs(entry.locationPairs, entry.locations)
+    .map((pair) => pair.day).filter((day) => Number.isInteger(day) && day > 0);
+  return days.length ? Math.min(...days) : null;
+}
+
 export function locationsForDay(locations, day) {
   return (locations || []).filter((location) => {
     const match = String(location).normalize("NFKC").match(/^\s*(\d{1,2})日目(?:\s|$)/);

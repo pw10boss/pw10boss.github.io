@@ -1,8 +1,8 @@
 import {
-  collection, doc, onSnapshot, addDoc, updateDoc, runTransaction, serverTimestamp, query, where, getDocsFromServer
+  collection, doc, onSnapshot, addDoc, updateDoc, runTransaction, serverTimestamp, query, where, getDocFromServer, getDocsFromServer
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 import { db } from "/home/firebase.mjs?v=0.3.2";
-import { displayLocationPairs, eventDatePassed, getLocationPairs, locationPairsFromLocations, parsePriority } from "./model.mjs?v=0.1.33";
+import { displayLocationPairs, eventDatePassed, firstParticipationDay, getLocationPairs, locationPairsFromLocations, parsePriority } from "./model.mjs?v=0.1.34";
 
 const collections = {
   events: "comike_events",
@@ -240,19 +240,58 @@ export async function reopenEvent(eventId, userName, automatic = false) {
   return { count: total, legacy };
 }
 
-export async function createPlan({ eventId, eventCircleId, circleId, productId, userName, price, newProduct }) {
+export async function migratePlanDays(userName) {
+  const plans = await getDocsFromServer(query(reference("plans"), where("userName", "==", userName)));
+  for (const plan of plans.docs) {
+    const data = plan.data();
+    if (data.day != null) continue;
+    await runTransaction(db, async (transaction) => {
+      const current = await transaction.get(plan.ref);
+      if (!current.exists() || current.data().userName !== userName || current.data().day != null) return;
+      const value = current.data();
+      const event = await transaction.get(doc(reference("events"), value.eventId));
+      if (!event.exists() || event.data().deletedAt || event.data().eventType !== "multi") return;
+      const entry = await transaction.get(doc(reference("eventCircles"), value.eventCircleId));
+      if (!entry.exists() || entry.data().deletedAt || entry.data().createdBy !== userName ||
+          entry.data().eventId !== value.eventId || entry.data().circleId !== value.circleId) return;
+      const day = firstParticipationDay(entry.data());
+      if (!day || day > event.data().dayCount) throw new Error("既存の購入予定の参加日を確認できません。サークルの配置を確認してください");
+      transaction.update(plan.ref, { day });
+    });
+  }
+}
+
+export async function createPlan({ eventId, eventCircleId, circleId, productId, userName, price, newProduct, day = 0 }) {
+  if (!Number.isInteger(day) || day < 0 || day > 10) throw new Error("参加日を確認してください");
   let product;
   if (newProduct) {
     product = doc(reference("products"));
     productId = product.id;
   }
   const id = [userName, eventId, eventCircleId, productId].map(encodeURIComponent).join("__");
-  const plan = doc(reference("plans"), id);
+  const legacy = doc(reference("plans"), id);
+  const plan = day ? doc(reference("plans"), `${id}__day__${day}`) : legacy;
   await runTransaction(db, async (transaction) => {
     if ((await transaction.get(plan)).exists()) throw new Error("この商品は購入予定に登録済みです");
+    if (day) {
+      const legacyPlan = await transaction.get(legacy);
+      if (legacyPlan.exists() && legacyPlan.data().day == null) {
+        throw new Error("既存の購入予定の日付を確認するため、画面を再読み込みしてください");
+      }
+      if (legacyPlan.exists() && legacyPlan.data().day === day) throw new Error("この商品は購入予定に登録済みです");
+      const event = await transaction.get(doc(reference("events"), eventId));
+      const entry = await transaction.get(doc(reference("eventCircles"), eventCircleId));
+      if (!event.exists() || event.data().deletedAt || event.data().eventType !== "multi" || day > event.data().dayCount ||
+          !entry.exists() || entry.data().deletedAt || entry.data().createdBy !== userName ||
+          entry.data().eventId !== eventId || entry.data().circleId !== circleId ||
+          !getLocationPairs(entry.data().locationPairs, entry.data().locations).some((pair) => pair.day === day)) {
+        throw new Error("参加日が変更されました。画面を確認してください");
+      }
+      transaction.update(doc(reference("eventCircles"), eventCircleId), { planRevision: (entry.data().planRevision || 0) + 1 });
+    }
     if (product) transaction.set(product, { ...newProduct, circleId, createdBy: userName, createdAt: serverTimestamp() });
     transaction.set(plan, {
-      eventId, eventCircleId, circleId, productId, userName, price, status: "planned", createdAt: serverTimestamp()
+      eventId, eventCircleId, circleId, productId, userName, price, ...(day ? { day } : {}), status: "planned", createdAt: serverTimestamp()
     });
   });
 }
@@ -267,11 +306,26 @@ export async function setEventCircleLocations(id, locations, priority, userName,
   locationPairs = locationPairs.length ? locationPairs : locationPairsFromLocations(locations);
   locations = displayLocationPairs(locationPairs);
   const entry = doc(reference("eventCircles"), id);
+  const before = await getDocFromServer(entry);
+  const owner = before.exists() && userName === "ADMIN" ? before.data().createdBy || userName : userName;
+  const plans = await getDocsFromServer(query(reference("plans"), where("userName", "==", owner)));
+  const related = plans.docs.filter((plan) => plan.data().eventCircleId === id);
   await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(entry);
     if (!snapshot.exists() || snapshot.data().deletedAt ||
         (snapshot.data().createdBy !== userName && userName !== "ADMIN")) {
       throw new Error("追加したユーザーまたはADMINのみ編集できます");
+    }
+    if (!before.exists() || (before.data().planRevision || 0) !== (snapshot.data().planRevision || 0)) {
+      throw new Error("購入予定が変更されました。再度お試しください");
+    }
+    const currentPlans = await Promise.all(related.map((plan) => transaction.get(plan.ref)));
+    if (currentPlans.some((plan) => {
+      if (!plan.exists() || plan.data().eventCircleId !== id) return false;
+      const day = plan.data().day ?? firstParticipationDay(snapshot.data());
+      return Number.isInteger(day) && day > 0 && !locationPairs.some((pair) => pair.day === day);
+    })) {
+      throw new Error("購入予定がある参加日は削除できません。先にその日の購入予定を削除してください");
     }
     transaction.update(entry, { locations, locationPairs, priority, ...(menuImage === undefined ? {} : { menuImage }), updatedAt: serverTimestamp() });
   });

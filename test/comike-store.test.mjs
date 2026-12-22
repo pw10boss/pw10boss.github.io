@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
-import { displayLocationPairs, eventDatePassed, getLocationPairs, locationPairsFromLocations, parsePriority } from "../comike-log/model.mjs";
+import { displayLocationPairs, eventDatePassed, firstParticipationDay, getLocationPairs, locationPairsFromLocations, parsePriority } from "../comike-log/model.mjs";
 
 async function setup({ beforeTransaction } = {}) {
   const docs = new Map();
@@ -11,15 +11,19 @@ async function setup({ beforeTransaction } = {}) {
   const source = (await readFile(new URL("../comike-log/store.mjs", import.meta.url), "utf8"))
     .replace(/import\s+\{[\s\S]*?\}\s+from\s+"https:[^"]+";\s*/g, "")
     .replace('import { db } from "/home/firebase.mjs?v=0.3.2";', "")
-    .replace(/import \{ displayLocationPairs, eventDatePassed, getLocationPairs, locationPairsFromLocations, parsePriority \} from "\.\/model\.mjs\?v=[^"]+";\s*/, "")
-    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, setEventCircleLocations, removeEventCircle, removePlan, subscribe, subscribePlans, setPlanStatus, finishEvent, reopenEvent };";
+    .replace(/import \{ displayLocationPairs, eventDatePassed, firstParticipationDay, getLocationPairs, locationPairsFromLocations, parsePriority \} from "\.\/model\.mjs\?v=[^"]+";\s*/, "")
+    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, migratePlanDays, createEventCircle, setEventCircleLocations, removeEventCircle, removePlan, subscribe, subscribePlans, setPlanStatus, finishEvent, reopenEvent };";
   const context = {
-    displayLocationPairs, eventDatePassed, getLocationPairs, locationPairsFromLocations, parsePriority,
+    displayLocationPairs, eventDatePassed, firstParticipationDay, getLocationPairs, locationPairsFromLocations, parsePriority,
     db: {},
     collection: (_db, name) => ({ name }),
     doc: (collectionRef, id) => ({ key: `${collectionRef.name}/${id || `new${++sequence}`}`, id: id || `new${sequence}` }),
     where: (...args) => args,
     query: (collectionRef, condition) => ({ collectionRef, condition }),
+    getDocFromServer: async (ref) => {
+      const value = structuredClone(docs.get(ref.key));
+      return { exists: () => value !== undefined, data: () => value };
+    },
     onSnapshot: (ref, success, failure) => { subscriptions.push({ ref, success, failure }); return () => {}; },
     getDocsFromServer: async ({ collectionRef, condition }) => ({
       docs: [...docs.entries()].filter(([key, value]) =>
@@ -275,6 +279,54 @@ test("duplicate plans do not overwrite purchase history and another user has a s
   await assert.rejects(store.removePlan("Bob__e__ec__p", "Alice"), /削除できません/);
   await store.removePlan("Bob__e__ec__p", "Bob");
   assert.equal(store.docs.has("comike_purchase_plans/Bob__e__ec__p"), false);
+});
+
+test("legacy multi-day plans are assigned once to the first participation day", async () => {
+  const store = await setup();
+  store.docs.set("comike_events/e", { eventType: "multi", dayCount: 3 });
+  store.docs.set("comike_event_circles/ec", {
+    eventId: "e", circleId: "c", createdBy: "Alice", locations: ["3日目 西", "2日目 東"]
+  });
+  store.docs.set("comike_purchase_plans/Alice__e__ec__p", {
+    eventId: "e", eventCircleId: "ec", circleId: "c", productId: "p", userName: "Alice", status: "bought"
+  });
+  await assert.rejects(store.createPlan({ eventId: "e", eventCircleId: "ec", circleId: "c", productId: "p", userName: "Alice", price: 600, day: 2 }), /再読み込み/);
+  await store.migratePlanDays("Alice");
+  assert.equal(store.docs.get("comike_purchase_plans/Alice__e__ec__p").day, 2);
+  store.docs.get("comike_event_circles/ec").locations.push("1日目 南");
+  await store.migratePlanDays("Alice");
+  assert.equal(store.docs.get("comike_purchase_plans/Alice__e__ec__p").day, 2);
+  await assert.rejects(store.createPlan({ eventId: "e", eventCircleId: "ec", circleId: "c", productId: "p", userName: "Alice", price: 600, day: 2 }), /登録済み/);
+  await store.createPlan({ eventId: "e", eventCircleId: "ec", circleId: "c", productId: "p", userName: "Alice", price: 600, day: 3 });
+  assert.equal(store.docs.get("comike_purchase_plans/Alice__e__ec__p__day__3").day, 3);
+  await store.setPlanStatus("Alice__e__ec__p__day__3", "soldout");
+  assert.equal(store.docs.get("comike_purchase_plans/Alice__e__ec__p").status, "bought");
+  await store.setPlanStatus("Alice__e__ec__p__day__3", "planned");
+  await assert.rejects(store.createPlan({ eventId: "e", eventCircleId: "ec", circleId: "c", productId: "p", userName: "Alice", price: 600, day: 3 }), /登録済み/);
+  await assert.rejects(store.setEventCircleLocations("ec", ["3日目 西"], null, "Alice"), /購入予定がある参加日/);
+  await assert.rejects(store.createPlan({ eventId: "e", eventCircleId: "ec", circleId: "c", productId: "other", userName: "Alice", price: 600, day: 4 }), /参加日/);
+  await store.removePlan("Alice__e__ec__p__day__3", "Alice");
+  await store.setEventCircleLocations("ec", ["2日目 東"], null, "Alice");
+  assert.deepEqual(Array.from(store.docs.get("comike_event_circles/ec").locations), ["2日目 東"]);
+});
+
+test("participation changes reject concurrent new purchases", async () => {
+  const store = await setup({ beforeTransaction: (docs) => { docs.get("comike_event_circles/ec").planRevision = 1; } });
+  store.docs.set("comike_event_circles/ec", {
+    createdBy: "Alice", locations: ["1日目 東", "2日目 西"], planRevision: 0
+  });
+  await assert.rejects(store.setEventCircleLocations("ec", ["1日目 東"], null, "Alice"), /購入予定が変更/);
+  assert.equal(store.docs.get("comike_event_circles/ec").locations.length, 2);
+});
+
+test("legacy plans with missing participation days report an error without being modified", async () => {
+  const store = await setup();
+  store.docs.set("comike_events/e", { eventType: "multi", dayCount: 3 });
+  store.docs.set("comike_event_circles/ec", { eventId: "e", circleId: "c", createdBy: "Alice", locations: [] });
+  const plan = { eventId: "e", eventCircleId: "ec", circleId: "c", productId: "p", userName: "Alice" };
+  store.docs.set("comike_purchase_plans/p", plan);
+  await assert.rejects(store.migratePlanDays("Alice"), /参加日/);
+  assert.equal(store.docs.get("comike_purchase_plans/p").day, undefined);
 });
 
 test("new circles and event participation are saved together without duplicates", async () => {

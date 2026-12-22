@@ -45,6 +45,7 @@ async function setup(userName, compress = async () => "data:image/jpeg;base64,ne
       data.eventCircles = [{ id: "entry1", eventId: "event1", circleId: "circle1", createdBy: "Alice", locations: ["A 1"], menuImage: "data:image/jpeg;base64,old" }];
       store = storeMock;
       storeReady = true;
+      plansReady = true;
       types.forEach((type) => loaded.add(type));
       activeEvent = "event1";
       editingCircle = "entry1";
@@ -69,9 +70,10 @@ async function setup(userName, compress = async () => "data:image/jpeg;base64,ne
       data.plans.find((plan) => plan.id === id).status = status;
       render();
     };
+    globalThis.setStore = (value) => { store = value; };
   `, context);
   context.show();
-  return { element, handlers, prepareCircle: context.prepareCircle, setScenario: context.setScenario, setPlanStatus: context.setPlanStatus };
+  return { element, handlers, prepareCircle: context.prepareCircle, setScenario: context.setScenario, setPlanStatus: context.setPlanStatus, setStore: context.setStore };
 }
 
 test("event title and circle list both open the same event, while edit is owner-only", async () => {
@@ -150,9 +152,9 @@ test("day-specific placement filter and completed-circle ordering follow the sel
       { id: "c", eventId: "event1", circleId: "c", priority: 3, locations: ["1日目 旧配置-5"] }
     ],
     [
-      { eventId: "event1", eventCircleId: "a", status: "bought" },
-      { eventId: "event1", eventCircleId: "a", status: "soldout" },
-      { id: "plan-b", eventId: "event1", eventCircleId: "b", status: "planned" }
+      { eventId: "event1", eventCircleId: "a", status: "bought", day: 1 },
+      { eventId: "event1", eventCircleId: "a", status: "soldout", day: 1 },
+      { id: "plan-b", eventId: "event1", eventCircleId: "b", status: "planned", day: 1 }
     ]
   );
   assert.equal(app.element("eventLocationFilter").hidden, true);
@@ -178,6 +180,59 @@ test("day-specific placement filter and completed-circle ordering follow the sel
   app.element("eventLocationFilter").handlers.change({ target: { value: "南" } });
   assert.match(list(), /Bravo/);
   assert.doesNotMatch(list(), /Alpha/);
+});
+
+test("multi-day budgets, products and completion are independent for the same circle", async () => {
+  const app = await setup("Alice");
+  app.setScenario(
+    [{ id: "event1", name: "Event", eventType: "multi", dayCount: 3 }],
+    [{ id: "a", name: "Alpha" }],
+    [{ id: "a", eventId: "event1", circleId: "a", locationPairs: [
+      { day: 1, location1: "東", location2: "1" },
+      { day: 3, location1: "西", location2: "2" }
+    ] }],
+    [
+      { id: "p1", eventId: "event1", eventCircleId: "a", productId: "p", status: "bought", price: 500, day: 1 },
+      { id: "p3", eventId: "event1", eventCircleId: "a", productId: "p", status: "planned", price: 800, day: 3 }
+    ],
+    [{ id: "p", name: "Book", circleId: "a", price: 500 }]
+  );
+  assert.equal(app.element("budgetBar").hidden, true);
+  const clickDay = (day) => app.handlers.click({ target: { closest: () => ({ id: "", dataset: { eventDay: String(day) } }) } });
+  await clickDay(1);
+  assert.equal(app.element("totalAmount").textContent, "¥500");
+  assert.equal(app.element("remainingAmount").textContent, "¥0");
+  assert.match(app.element("eventCirclesList").innerHTML, /circle-complete/);
+  assert.match(app.element("eventCirclesList").innerHTML, /data-plan-status="p1"/);
+  assert.doesNotMatch(app.element("eventCirclesList").innerHTML, /data-plan-status="p3"/);
+  await clickDay(3);
+  assert.equal(app.element("totalAmount").textContent, "¥800");
+  assert.equal(app.element("remainingAmount").textContent, "¥800");
+  assert.doesNotMatch(app.element("eventCirclesList").innerHTML, /circle-complete/);
+  assert.match(app.element("eventCirclesList").innerHTML, /data-plan-status="p3"/);
+  assert.doesNotMatch(app.element("eventCirclesList").innerHTML, /data-plan-status="p1"/);
+});
+
+test("adding a product records the selected participation day", async () => {
+  const app = await setup("Alice");
+  const writes = [];
+  app.setStore({ createPlan: async (plan) => writes.push(plan) });
+  app.setScenario(
+    [{ id: "event1", name: "Event", eventType: "multi", dayCount: 3 }],
+    [{ id: "a", name: "Alpha" }],
+    [{ id: "a", eventId: "event1", circleId: "a", locationPairs: [{ day: 3, location1: "西", location2: "2" }] }],
+    [],
+    [{ id: "p", name: "Book", circleId: "a", price: 500 }]
+  );
+  await app.handlers.click({ target: { closest: () => ({ id: "", dataset: { eventDay: "3" } }) } });
+  await app.handlers.click({ target: { closest: () => ({ id: "", dataset: { addPlan: "a" }, hasAttribute: () => false }) } });
+  assert.match(app.element("planTitle").textContent, /3日目/);
+  app.element("planProduct").value = "p";
+  app.element("planExistingPrice").value = "500";
+  await app.element("planForm").handlers.submit({ preventDefault() {}, submitter: { disabled: false } });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].day, 3);
+  assert.equal(writes[0].productId, "p");
 });
 
 test("single-day placement filters work without hiding the event budget", async () => {

@@ -1,4 +1,4 @@
-import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, displayLocationPairs, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatLocationPairs, getLocationPairs, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.33";
+import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, displayLocationPairs, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatLocationPairs, getLocationPairs, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.34";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 import { compressMemoImage } from "./memo-image.mjs?v=0.1.21";
 
@@ -15,6 +15,7 @@ let activeDay = 0;
 let activeLocation = "";
 let activeTab = "events";
 let planCircle = "";
+let planDay = 0;
 let editingCircle = "";
 let editingEvent = "";
 let editingCircleRecord = "";
@@ -24,6 +25,8 @@ let selectedEventCircle = "";
 let unsubscribePlans;
 let plansUser = "";
 let plansGeneration = 0;
+let plansRetryTimer;
+let plansMigrationFailed = false;
 let plansReady = false;
 let storeReady = false;
 let automaticRunning = false;
@@ -98,8 +101,9 @@ function editionBadge(product) {
   return label ? `<span class="edition-badge edition-${product.edition === "new" ? "new" : "existing"}">${label}</span> ` : "";
 }
 
-function eventName(id) {
-  return data.events.find((event) => event.id === id)?.name || "不明なイベント";
+function planEventName(plan) {
+  const event = data.events.find((item) => item.id === plan.eventId);
+  return `${event?.name || "不明なイベント"}${event?.eventType === "multi" && plan.day ? ` ${plan.day}日目` : ""}`;
 }
 
 function ownPlans() {
@@ -129,13 +133,13 @@ function circleAvatarHtml(circle, className = "circle-avatar-image") {
 function historyText(productId) {
   const history = ownPlans().filter((plan) => plan.productId === productId && ["bought", "soldout"].includes(plan.status));
   if (!history.length) return "";
-  return history.map((plan) => `${plan.status === "bought" ? "購入済み" : "完売"}: ${eventName(plan.eventId)}`).join(" / ");
+  return history.map((plan) => `${plan.status === "bought" ? "購入済み" : "完売"}: ${planEventName(plan)}`).join(" / ");
 }
 
 function historyHtml(productId) {
   const labels = { bought: "購入済み", soldout: "完売", planned: "未購入" };
   return productHistory(ownPlans(), productId).map((plan) =>
-    `<p class="product-history history-${plan.status}">${labels[plan.status]}: ${esc(eventName(plan.eventId))}</p>`).join("");
+    `<p class="product-history history-${plan.status}">${labels[plan.status]}: ${esc(planEventName(plan))}</p>`).join("");
 }
 
 function wasPurchased(productId) {
@@ -170,7 +174,9 @@ function render() {
   $("memosView").hidden = activeTab !== "memos";
   $("eventView").hidden = !activeEvent;
   document.querySelectorAll("[data-tab]").forEach((button) => button.classList.toggle("active", button.dataset.tab === activeTab));
-  const showBudget = Boolean(activeEvent) && isSignedIn() && plansReady;
+  const selectedEvent = data.events.find((event) => event.id === activeEvent);
+  const showBudget = Boolean(activeEvent) && isSignedIn() && plansReady &&
+    (selectedEvent?.eventType !== "multi" || activeDay > 0);
   $("budgetBar").hidden = !showBudget;
   document.body.classList.toggle("event-open", showBudget);
 
@@ -232,7 +238,9 @@ function render() {
     return { ...item, pairs, locations: displayLocationPairs(pairs) };
   });
   const activeEventCircleIds = new Set(eventCircles.map((item) => item.id));
-  const plans = ownPlans().filter((item) => item.eventId === activeEvent &&
+  const selectedPlans = ownPlans().filter((item) => item.eventId === activeEvent &&
+    (!multiDay || item.day === activeDay));
+  const plans = selectedPlans.filter((item) =>
     activeEventCircleIds.has(item.eventCircleId) && productById(item.productId));
   const budget = calculateBudget(plans);
   $("remainingAmount").textContent = yen(budget.remaining);
@@ -255,7 +263,7 @@ function render() {
   const visibleCircles = activeLocation ? dayCircles.filter((entry) => location1s(entry).includes(activeLocation)) : dayCircles;
   const circlesById = new Map(data.circles.map((circle) => [circle.id, circle]));
   const plansByCircle = new Map();
-  for (const plan of ownPlans().filter((item) => item.eventId === activeEvent)) {
+  for (const plan of selectedPlans) {
     if (!plansByCircle.has(plan.eventCircleId)) plansByCircle.set(plan.eventCircleId, []);
     plansByCircle.get(plan.eventCircleId).push(plan);
   }
@@ -668,6 +676,9 @@ attachForm("memoForm", () => {
     : store.create("memos", values, session.userName);
 });
 attachForm("eventCircleForm", () => {
+  if (!plansReady && !(plansMigrationFailed && editingCircle)) {
+    throw new Error("購入予定の日付を確認中です。完了後に操作してください");
+  }
   const event = data.events.find((item) => item.id === activeEvent);
   if (!event) throw new Error("イベントが見つかりません");
   const rows = event.eventType === "multi"
@@ -706,7 +717,7 @@ attachForm("planForm", () => {
   if (!product) throw new Error("商品が見つかりません");
   return store.createPlan({
     eventId: activeEvent, eventCircleId: entry.id, circleId: entry.circleId, productId,
-    userName: session.userName, price: newProduct ? newProduct.price : parsePrice($("planExistingPrice").value), newProduct
+    userName: session.userName, price: newProduct ? newProduct.price : parsePrice($("planExistingPrice").value), newProduct, day: planDay
   });
 });
 
@@ -991,6 +1002,10 @@ document.addEventListener("click", async (event) => {
     planCircle = button.dataset.addPlan;
     const entry = data.eventCircles.find((item) => item.id === planCircle);
     if (!entry) return;
+    const currentEvent = data.events.find((item) => item.id === activeEvent);
+    planDay = currentEvent?.eventType === "multi" ? activeDay : 0;
+    if (currentEvent?.eventType === "multi" && !planDay) { notify("参加日を選択してください"); return; }
+    $("planTitle").textContent = planDay ? `${planDay}日目の買いたい商品を追加` : "買いたい商品を追加";
     $("planForm").reset();
     $("planProduct").innerHTML = option("", "選択してください") +
       option("__new", "＋ 新規商品") +
@@ -1102,25 +1117,42 @@ function connectPlans() {
   const next = isSignedIn() && store ? session.userName : "";
   if (next === plansUser) return;
   unsubscribePlans?.();
+  clearTimeout(plansRetryTimer);
   plansUser = next;
   const generation = ++plansGeneration;
   data.plans = [];
   plansReady = false;
+  plansMigrationFailed = false;
   clearError("plans");
   if (!next) return;
-  unsubscribePlans = store.subscribePlans(next, (plans) => {
-    if (generation !== plansGeneration) return;
-    data.plans = plans;
-    plansReady = true;
-    clearError("plans");
-    render();
-    scheduleAutomatic();
-  }, (error) => {
-    if (generation !== plansGeneration) return;
-    plansReady = false;
-    showError("plans", "購入予定を取得できませんでした。", error);
-    render();
-  });
+  const start = async () => {
+    plansMigrationFailed = false;
+    try {
+      await store.migratePlanDays(next);
+      if (generation !== plansGeneration) return;
+      unsubscribePlans = store.subscribePlans(next, (plans) => {
+        if (generation !== plansGeneration) return;
+        data.plans = plans;
+        plansReady = true;
+        clearError("plans");
+        render();
+        scheduleAutomatic();
+      }, (error) => {
+        if (generation !== plansGeneration) return;
+        plansReady = false;
+        plansMigrationFailed = true;
+        showError("plans", "購入予定を取得できませんでした。", error);
+        render();
+      });
+    } catch (error) {
+      if (generation !== plansGeneration) return;
+      plansReady = false;
+      showError("plans", `購入予定の日付を確認できませんでした。${error.message || "通信状況を確認してください"} 自動的に再試行します。`, error);
+      render();
+      plansRetryTimer = setTimeout(start, 30000);
+    }
+  };
+  start();
 }
 
 function connectPersonalData() {
@@ -1187,7 +1219,7 @@ async function initialize() {
     showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
   }
   try {
-    store = await import("./store.mjs?v=0.1.17");
+    store = await import("./store.mjs?v=0.1.18");
     storeReady = true;
     connectPlans();
     connectPersonalData();
