@@ -245,10 +245,10 @@ function render() {
     const expanded = !collapsedPlans.has(entry.id);
     return `<article class="card event-circle-card">
       ${isSignedIn() && (isAdmin() || entry.createdBy === session.userName) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event-circle="${esc(entry.id)}" aria-label="イベントから削除" title="イベントから削除">${removeIcon}</button>` : ""}
-      <div class="circle-card-head">${circleAvatarHtml(circle)}<div class="circle-card-details"><h2>${esc(circle?.name || "不明なサークル")}${plansComplete(allCirclePlans) ? ' <span class="circle-complete" role="img" aria-label="購入予定はすべて購入済みまたは完売">✔</span>' : ""}</h2><p class="muted">${authorHtml(circle)}</p></div></div>
+      <div class="circle-card-head">${circleAvatarHtml(circle)}<div class="circle-card-details"><h2>${esc(circle?.name || "不明なサークル")}${plansComplete(allCirclePlans) ? ' <svg class="circle-complete" role="img" aria-label="購入予定はすべて購入済みまたは完売" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6" /></svg>' : ""}</h2><p class="muted">${authorHtml(circle)}</p></div></div>
       <div>${(multiDay ? locationsForDay(entry.locations, activeDay) : (entry.locations || [])).map((location) => `<span class="tag">${esc(location)}</span>`).join("") || '<span class="muted">配置未登録</span>'}</div>
       <div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-locations="${esc(entry.id)}">配置を編集</button>
-      <button type="button" class="btn-primary requires-login" data-add-plan="${esc(entry.id)}">＋ 買いたい商品</button></div>
+      <button type="button" class="btn-primary btn-add-circle requires-login" data-add-plan="${esc(entry.id)}" aria-label="買いたい商品を追加" title="買いたい商品を追加">+</button></div>
       <button type="button" class="plan-toggle" data-toggle-plans="${esc(entry.id)}" aria-expanded="${expanded}">購入予定 ${expanded ? "▲ 閉じる" : "▼ 開く"}</button>
       <div class="circle-plans"${expanded ? "" : " hidden"}>
       ${!isSignedIn() ? '<p class="muted">ログインすると購入予定を利用できます。</p>' : !plansReady ? '<p class="muted">購入予定を読み込み中です...</p>' : circlePlans.length ? circlePlans.map((plan) => {
