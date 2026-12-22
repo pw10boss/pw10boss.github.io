@@ -245,6 +245,9 @@ function render() {
     const allCirclePlans = ownPlans().filter((item) => item.eventId === activeEvent && item.eventCircleId === entry.id);
     const circlePlans = plans.filter((item) => item.eventCircleId === entry.id)
       .sort((first, second) => compareNewFirst(productById(first.productId), productById(second.productId)));
+    const summary = isSignedIn() && plansReady
+      ? `${circlePlans.length}件：合計${calculateBudget(circlePlans).total.toLocaleString("ja-JP")}円`
+      : "購入予定";
     const expanded = !collapsedPlans.has(entry.id);
     return `<article class="card event-circle-card">
       ${isSignedIn() && (isAdmin() || entry.createdBy === session.userName) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event-circle="${esc(entry.id)}" aria-label="イベントから削除" title="イベントから削除">${removeIcon}</button>` : ""}
@@ -252,7 +255,7 @@ function render() {
       <div class="circle-card-head">${circleAvatarHtml(circle)}<div class="circle-card-details"><h2>${esc(circle?.name || "不明なサークル")}${plansComplete(allCirclePlans) ? ' <svg class="circle-complete" role="img" aria-label="購入予定はすべて購入済みまたは完売" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6" /></svg>' : ""}</h2><p class="muted">${authorHtml(circle)}</p>
       </div></div>
       <div class="plan-toolbar">
-        <button type="button" class="plan-toggle" data-toggle-plans="${esc(entry.id)}" aria-expanded="${expanded}"><span>購入予定${isSignedIn() && plansReady ? ` ${circlePlans.length}件` : ""}</span><span class="plan-toggle-state">${expanded ? "▲ 閉じる" : "▼ 開く"}</span></button>
+        <button type="button" class="plan-toggle" data-toggle-plans="${esc(entry.id)}" aria-label="${isSignedIn() && plansReady ? "購入予定 " : ""}${esc(summary)}" aria-expanded="${expanded}"><span class="plan-toggle-state" aria-hidden="true">${expanded ? "▲" : "▼"}</span><span>${esc(summary)}</span></button>
         <button type="button" class="btn-primary btn-add-circle requires-login" data-add-plan="${esc(entry.id)}" aria-label="買いたい商品を追加" title="買いたい商品を追加">${addIcon}</button>
       </div>
       <div class="circle-plans"${expanded ? "" : " hidden"}>
@@ -672,7 +675,7 @@ document.addEventListener("click", async (event) => {
     if (expanded) collapsedPlans.delete(id);
     else collapsedPlans.add(id);
     button.setAttribute("aria-expanded", String(expanded));
-    button.querySelector(".plan-toggle-state").textContent = expanded ? "▲ 閉じる" : "▼ 開く";
+    button.querySelector(".plan-toggle-state").textContent = expanded ? "▲" : "▼";
     button.closest(".plan-toolbar").nextElementSibling.hidden = !expanded;
     return;
   }
