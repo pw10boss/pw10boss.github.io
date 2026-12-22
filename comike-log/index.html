@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja" data-app-id="comike" data-app-version="v0.1.19">
+<html lang="ja" data-app-id="comike" data-app-version="v0.1.20">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -10,7 +10,7 @@
 </head>
 <body>
   <header class="shell-header">
-    <div class="brand-area"><a class="home-brand" href="/home/" title="HOMEへ戻る"><span class="brand-mark">本</span><span>コミケ帳</span></a><span class="home-version">v0.1.19（開発中）</span></div>
+    <div class="brand-area"><a class="home-brand" href="/home/" title="HOMEへ戻る"><span class="brand-mark">本</span><span>コミケ帳</span></a><span class="home-version">v0.1.20（開発中）</span></div>
     <div class="header-actions">
       <button type="button" class="report-button" id="openBugReportsBtn" disabled title="ログインすると利用できます">Report</button>
       <button type="button" class="user-pill-btn" id="openAccountBtn" aria-label="アカウント切り替え・登録"><span class="user-avatar-sm">ゲ</span></button>
@@ -85,10 +85,13 @@
     <form id="eventCircleForm">
       <div class="field"><span class="field-label">サークルを選択 *</span>
         <button id="eventCircleNewChoice" class="circle-choice" type="button" data-select-circle="__new" aria-pressed="false"><span class="circle-avatar-image" aria-hidden="true">＋</span><span class="circle-choice-info"><span class="circle-choice-name">新しいサークルを登録</span><span class="circle-choice-author">一覧にないサークルはこちら</span></span></button>
-        <div class="field" id="eventCircleSearchField"><label for="eventCircleSearch">登録済みサークルを検索</label><input id="eventCircleSearch" type="search" maxlength="120" placeholder="サークル名・作者名" /></div>
-        <div id="eventCircleChoices" class="circle-choice-list" role="group" aria-label="登録済みサークル"></div><p id="eventCircleSelectionError" class="field-error" hidden>サークルを選択してください</p>
+        <div id="eventCircleExisting">
+          <div class="field" id="eventCircleSearchField"><label for="eventCircleSearch">登録済みサークルを検索</label><input id="eventCircleSearch" type="search" maxlength="120" placeholder="サークル名・作者名" /></div>
+          <div id="eventCircleChoices" class="circle-choice-list" role="group" aria-label="登録済みサークル"></div>
+        </div><p id="eventCircleSelectionError" class="field-error" hidden>サークルを選択してください</p>
       </div>
       <div id="newCircleFields" hidden>
+        <button id="backToCircleChoices" type="button" class="btn-ghost">← 登録済みサークルから選ぶ</button>
         <div class="field"><label for="eventNewCircleName">サークル名 *</label><input id="eventNewCircleName" maxlength="120" /></div>
         <div class="field" id="eventCircleSuggestionsField" hidden><span class="field-label">登録済みの候補</span><div id="eventCircleSuggestions" class="circle-choice-list"></div></div>
         <div class="field"><label for="eventNewCircleAuthor">作者名</label><input id="eventNewCircleAuthor" maxlength="120" /></div>
@@ -123,6 +126,6 @@
     <div id="budgetDetail"></div>
     <div class="modal-foot"><button class="btn-secondary" type="button" data-close="budgetModal">閉じる</button></div>
   </div></div>
-  <script type="module" src="./app.mjs?v=0.1.19"></script>
+  <script type="module" src="./app.mjs?v=0.1.20"></script>
 </body>
 </html>

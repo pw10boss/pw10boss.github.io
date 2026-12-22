@@ -298,6 +298,7 @@ function renderCircleSuggestions() {
 function updateNewCircleFields() {
   const isNew = selectedEventCircle === "__new";
   $("newCircleFields").hidden = !isNew;
+  $("eventCircleExisting").hidden = isNew;
   $("eventNewCircleName").required = isNew;
 }
 
@@ -528,6 +529,12 @@ attachForm("planForm", () => {
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (!button) return;
+  if (button.id === "backToCircleChoices") {
+    selectedEventCircle = "";
+    renderEventCircleChoices();
+    updateNewCircleFields();
+    return;
+  }
   if (button.dataset.selectCircle) {
     if (editingCircle) return;
     selectedEventCircle = button.dataset.selectCircle;
