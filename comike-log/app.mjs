@@ -254,13 +254,12 @@ function render() {
     const expanded = !collapsedPlans.has(entry.id);
     return `<article class="card event-circle-card">
       ${isSignedIn() && (isAdmin() || entry.createdBy === session.userName) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event-circle="${esc(entry.id)}" aria-label="イベントから削除" title="イベントから削除">${removeIcon}</button>` : ""}
-      <div class="event-circle-menu-row">
-      ${entry.menuImage ? `<button type="button" class="event-circle-menu-thumb" data-open-menu-image="${esc(entry.id)}" aria-label="${esc(circle?.name || "サークル")}のお品書きを拡大"><img src="${esc(entry.menuImage)}" alt="" /></button>` : ""}
-      <div class="event-circle-menu-details">
       <button type="button" class="event-circle-locations requires-login" data-edit-locations="${esc(entry.id)}" aria-label="${esc(circle?.name || "サークル")}の配置・優先度・お品書きを編集" title="配置・優先度・お品書きを編集">${(multiDay ? locationsForDay(entry.locations, activeDay) : (entry.locations || [])).map((location) => `<span class="tag">${esc(location)}</span>`).join("") || '<span class="tag">配置未登録</span>'}${Number.isSafeInteger(entry.priority) && entry.priority > 0 ? `<span class="priority-badge">優先 ${entry.priority}</span>` : ""}</button>
+      <div class="event-circle-menu-row">
       <div class="circle-card-head">${circleAvatarHtml(circle)}<div class="circle-card-details"><h2>${esc(circle?.name || "不明なサークル")}${plansComplete(allCirclePlans) ? ' <svg class="circle-complete" role="img" aria-label="購入予定はすべて購入済みまたは完売" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6" /></svg>' : ""}</h2><p class="muted">${authorHtml(circle)}</p>
       </div></div>
-      </div></div>
+      ${entry.menuImage ? `<button type="button" class="event-circle-menu-thumb" data-open-menu-image="${esc(entry.id)}" aria-label="${esc(circle?.name || "サークル")}のお品書きを拡大"><img src="${esc(entry.menuImage)}" alt="" /></button>` : ""}
+      </div>
       <div class="plan-toolbar">
         <button type="button" class="plan-toggle" data-toggle-plans="${esc(entry.id)}" aria-label="${isSignedIn() && plansReady ? "購入予定 " : ""}${esc(summary)}" aria-expanded="${expanded}"><span class="plan-toggle-state" aria-hidden="true">${expanded ? "▲" : "▼"}</span><span>${esc(summary)}</span></button>
         <button type="button" class="btn-primary btn-add-circle requires-login" data-add-plan="${esc(entry.id)}" aria-label="買いたい商品を追加" title="買いたい商品を追加">${addIcon}</button>

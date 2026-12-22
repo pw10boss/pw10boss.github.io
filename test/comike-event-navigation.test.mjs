@@ -81,7 +81,9 @@ test("menu image thumbnail opens, upload waits for processing, and editing saves
   const app = await setup("Alice", () => pending);
   const saved = [];
   app.prepareCircle({ setEventCircleLocations: async (...args) => saved.push(args) });
-  assert.match(app.element("eventCirclesList").innerHTML, /data-open-menu-image="entry1"/);
+  const html = app.element("eventCirclesList").innerHTML;
+  assert.match(html, /data-open-menu-image="entry1"/);
+  assert.ok(html.indexOf("circle-card-head") < html.indexOf('data-open-menu-image="entry1"'));
   await app.handlers.click({ target: { closest: () => ({ id: "", dataset: { openMenuImage: "entry1" } }) } });
   assert.equal(app.element("menuImageFull").src, "data:image/jpeg;base64,old");
   assert.equal(app.element("menuImageModal").classList.contains("open"), true);
