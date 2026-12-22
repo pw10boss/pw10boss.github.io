@@ -76,7 +76,7 @@ export async function remove(type, id, userName) {
   });
 }
 
-export async function createEventCircle(eventId, circleId, locations, newCircle, userName, mergeLocations = false, priority = null, locationPairs = []) {
+export async function createEventCircle(eventId, circleId, locations, newCircle, userName, mergeLocations = false, priority = null, locationPairs = [], menuImage = "") {
   if (!userName) throw new Error("登録者が確認できません");
   priority = parsePriority(priority);
   locationPairs = locationPairs.length ? locationPairs : locationPairsFromLocations(locations);
@@ -109,13 +109,13 @@ export async function createEventCircle(eventId, circleId, locations, newCircle,
       if (combinedPairs.length === previousPairs.length) throw new Error("この参加日・配置は登録済みです");
       transaction.update(eventCircle, {
         locations: displayLocationPairs(combinedPairs), locationPairs: combinedPairs,
-        ...(priority === null ? {} : { priority }), updatedAt: serverTimestamp()
+        ...(priority === null ? {} : { priority }), ...(menuImage ? { menuImage } : {}), updatedAt: serverTimestamp()
       });
       return;
     }
     if (newRef) transaction.set(newRef, { ...newCircle, createdBy: userName, createdAt: serverTimestamp() });
     const entry = {
-      eventId, circleId, locations, locationPairs, priority, createdBy: userName, deletedAt: null, updatedAt: serverTimestamp()
+      eventId, circleId, locations, locationPairs, priority, menuImage, createdBy: userName, deletedAt: null, updatedAt: serverTimestamp()
     };
     if (snapshot.exists()) transaction.update(eventCircle, entry);
     else transaction.set(eventCircle, { ...entry, createdAt: serverTimestamp() });
@@ -261,7 +261,7 @@ export async function setPlanStatus(id, status) {
   await updateDoc(doc(reference("plans"), id), { status, updatedAt: serverTimestamp() });
 }
 
-export async function setEventCircleLocations(id, locations, priority, userName, locationPairs = []) {
+export async function setEventCircleLocations(id, locations, priority, userName, locationPairs = [], menuImage) {
   if (!userName) throw new Error("登録者が確認できません");
   priority = parsePriority(priority);
   locationPairs = locationPairs.length ? locationPairs : locationPairsFromLocations(locations);
@@ -273,7 +273,7 @@ export async function setEventCircleLocations(id, locations, priority, userName,
         (snapshot.data().createdBy !== userName && userName !== "ADMIN")) {
       throw new Error("追加したユーザーまたはADMINのみ編集できます");
     }
-    transaction.update(entry, { locations, locationPairs, priority, updatedAt: serverTimestamp() });
+    transaction.update(entry, { locations, locationPairs, priority, ...(menuImage === undefined ? {} : { menuImage }), updatedAt: serverTimestamp() });
   });
 }
 

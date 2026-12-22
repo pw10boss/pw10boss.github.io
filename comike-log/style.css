@@ -81,6 +81,12 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .event-circle-locations .tag { font-size: 1rem; font-weight: 700; }
 .event-circle-card .circle-card-head h2 { font-size: 1.18rem; }
 .event-circle-card .circle-card-head .muted { font-size: 0.95rem; }
+.event-circle-menu-row { display: flex; align-items: flex-start; gap: 10px; }
+.event-circle-menu-thumb { flex: 0 0 72px; width: 72px; height: 96px; padding: 0; overflow: hidden; border: 1px solid #e5dfd7; border-radius: 8px; background: #faf8f5; }
+.event-circle-menu-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.event-circle-menu-details { min-width: 0; flex: 1; }
+.menu-image-modal { max-width: 900px; }
+.menu-image-full { display: block; width: 100%; height: auto; }
 .event-circle-card .plan-title strong { font-size: 1.12rem; }
 .event-circle-card .plan-toggle, .event-circle-card .plan .card-actions button { font-size: 0.98rem; }
 .priority-badge { display: inline-block; margin: 3px 4px 3px 0; padding: 3px 8px; border-radius: 999px; background: #dbeafe; color: #1e40af; font-size: 0.9rem; font-weight: 700; }

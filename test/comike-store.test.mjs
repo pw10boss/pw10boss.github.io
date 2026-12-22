@@ -346,6 +346,26 @@ test("placement pairs are saved, edited, and merged without losing the legacy di
   assert.deepEqual(Array.from(store.docs.get(id).locations), ["1日目 東B 20a"]);
 });
 
+test("event-circle menu images are saved per event, preserved on day merges, and can be cleared", async () => {
+  const store = await setup();
+  const firstDay = [{ day: 1, location1: "A", location2: "1" }];
+  const secondDay = [{ day: 2, location1: "B", location2: "2" }];
+  const id = "comike_event_circles/user__Alice__e__c";
+  await store.createEventCircle("e", "c", [], null, "Alice", true, null, firstDay, "image-one");
+  assert.equal(store.docs.get(id).menuImage, "image-one");
+  await store.createEventCircle("e", "c", [], null, "Alice", true, null, secondDay);
+  assert.equal(store.docs.get(id).menuImage, "image-one");
+  await assert.rejects(store.setEventCircleLocations("user__Alice__e__c", [], null, "Bob", firstDay, ""), /追加したユーザー/);
+  assert.equal(store.docs.get(id).menuImage, "image-one");
+  await store.setEventCircleLocations("user__Alice__e__c", [], null, "Alice", firstDay, "image-two");
+  assert.equal(store.docs.get(id).menuImage, "image-two");
+  await store.setEventCircleLocations("user__Alice__e__c", [], null, "Alice", firstDay, "");
+  assert.equal(store.docs.get(id).menuImage, "");
+  await store.createEventCircle("another", "c", [], null, "Alice", true, null, firstDay, "other-event");
+  assert.equal(store.docs.get(id).menuImage, "");
+  assert.equal(store.docs.get("comike_event_circles/user__Alice__another__c").menuImage, "other-event");
+});
+
 test("merging a previously saved hyphenated placement does not duplicate it", async () => {
   const store = await setup();
   const id = "comike_event_circles/user__Alice__e__c";
