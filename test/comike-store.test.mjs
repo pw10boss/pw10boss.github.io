@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
-async function setup() {
+async function setup({ beforeTransaction } = {}) {
   const docs = new Map();
   const subscriptions = [];
   let sequence = 0;
   const source = (await readFile(new URL("../comike-log/store.mjs", import.meta.url), "utf8"))
     .replace(/import\s+\{[\s\S]*?\}\s+from\s+"https:[^"]+";\s*/g, "")
     .replace('import { db } from "/home/firebase.mjs?v=0.3.2";', "")
-    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, removeEventCircle, removePlan, subscribe, subscribePlans, setPlanStatus };";
+    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, removeEventCircle, removePlan, subscribe, subscribePlans, setPlanStatus, finishEvent };";
   const context = {
     db: {},
     collection: (_db, name) => ({ name }),
@@ -18,6 +18,11 @@ async function setup() {
     where: (...args) => args,
     query: (collectionRef, condition) => ({ collectionRef, condition }),
     onSnapshot: (ref, success, failure) => { subscriptions.push({ ref, success, failure }); return () => {}; },
+    getDocsFromServer: async ({ collectionRef, condition }) => ({
+      docs: [...docs.entries()].filter(([key, value]) =>
+        key.startsWith(`${collectionRef.name}/`) && value[condition[0]] === condition[2])
+        .map(([key, value]) => ({ ref: { key }, data: () => value }))
+    }),
     serverTimestamp: () => "time",
     addDoc: async (collectionRef, values) => {
       const id = `new${++sequence}`;
@@ -27,18 +32,97 @@ async function setup() {
     updateDoc: async (ref, values) => docs.set(ref.key, { ...docs.get(ref.key), ...values }),
     runTransaction: async (_db, callback) => {
       const operations = [];
-      await callback({
+      beforeTransaction?.(docs);
+      const result = await callback({
         get: async (ref) => ({ exists: () => docs.has(ref.key), data: () => docs.get(ref.key) }),
-        set: (ref, value) => operations.push(() => docs.set(ref.key, value)),
+        set: (ref, value, options) => operations.push(() => {
+          if (options?.merge && value.completedBy) {
+            const existing = docs.get(ref.key);
+            docs.set(ref.key, { ...existing, ...value, completedBy: { ...existing?.completedBy, ...value.completedBy } });
+          } else docs.set(ref.key, value);
+        }),
         update: (ref, value) => operations.push(() => docs.set(ref.key, { ...docs.get(ref.key), ...value })),
         delete: (ref) => operations.push(() => docs.delete(ref.key))
       });
       operations.forEach((op) => op());
+      return result;
     }
   };
   vm.runInNewContext(source, context);
   return { ...context.exports, docs, subscriptions };
 }
+
+test("event completion converts only the user's active event circles' new releases without changing purchases", async () => {
+  const store = await setup();
+  store.docs.set("comike_events/e", { name: "C109", completedBy: { Bob: "earlier" } });
+  store.docs.set("comike_event_circles/a", { eventId: "e", circleId: "c", createdBy: "Alice" });
+  store.docs.set("comike_event_circles/a2", { eventId: "e", circleId: "c", createdBy: "Alice" });
+  store.docs.set("comike_event_circles/deleted", { eventId: "e", circleId: "d", createdBy: "Alice", deletedAt: "time" });
+  store.docs.set("comike_event_circles/bob", { eventId: "e", circleId: "b", createdBy: "Bob" });
+  store.docs.set("comike_event_circles/other", { eventId: "other", circleId: "o", createdBy: "Alice" });
+  for (const [id, circleId, createdBy, edition, deletedAt] of [
+    ["new", "c", "Alice", "new", null], ["unplanned", "c", "Alice", "new", null],
+    ["existing", "c", "Alice", "existing", null], ["unspecified", "c", "Alice", "", null],
+    ["deleted", "c", "Alice", "new", "time"], ["other", "o", "Alice", "new", null],
+    ["deletedCircle", "d", "Alice", "new", null], ["bob", "c", "Bob", "new", null]
+  ]) store.docs.set(`comike_products/${id}`, { circleId, createdBy, edition, deletedAt });
+  store.docs.set("comike_purchase_plans/p", { productId: "new", status: "planned", userName: "Alice" });
+  store.docs.set("comike_purchase_plans/q", { productId: "unplanned", status: "soldout", userName: "Alice" });
+  assert.equal(await store.finishEvent("e", "Alice"), 2);
+  assert.equal(store.docs.get("comike_products/new").edition, "existing");
+  assert.equal(store.docs.get("comike_products/unplanned").edition, "existing");
+  assert.equal(store.docs.get("comike_products/unspecified").edition, "");
+  for (const id of ["other", "deletedCircle", "bob", "deleted"]) assert.equal(store.docs.get(`comike_products/${id}`).edition, "new");
+  assert.equal(store.docs.get("comike_purchase_plans/p").status, "planned");
+  assert.equal(store.docs.get("comike_purchase_plans/q").status, "soldout");
+  assert.equal(store.docs.get("comike_events/e").completedBy.Alice, "time");
+  assert.equal(store.docs.get("comike_events/e").completedBy.Bob, "earlier");
+  assert.equal(await store.finishEvent("e", "Alice"), 0);
+});
+
+test("event completion rejects missing events and handles more than one batch", async () => {
+  const store = await setup();
+  await assert.rejects(store.finishEvent("missing", "Alice"), /イベントが見つかりません/);
+  await assert.rejects(store.finishEvent("e", ""), /ユーザー/);
+  store.docs.set("comike_events/e", { name: "C109" });
+  store.docs.set("comike_event_circles/ec", { eventId: "e", circleId: "c", createdBy: "Alice" });
+  for (let i = 0; i < 401; i++) store.docs.set(`comike_products/p${i}`, { circleId: "c", createdBy: "Alice", edition: "new" });
+  assert.equal(await store.finishEvent("e", "Alice"), 401);
+  assert.equal(store.docs.get("comike_products/p0").edition, "existing");
+  assert.equal(store.docs.get("comike_products/p400").edition, "existing");
+  assert.equal(store.docs.get("comike_events/e").completedBy.Alice, "time");
+});
+
+test("event completion reports partial failure and can retry the remaining products", async () => {
+  let calls = 0;
+  const store = await setup({ beforeTransaction: () => {
+    if (++calls === 2) throw new Error("offline");
+  } });
+  store.docs.set("comike_events/e", { name: "C109" });
+  store.docs.set("comike_event_circles/ec", { eventId: "e", circleId: "c", createdBy: "Alice" });
+  for (let i = 0; i < 401; i++) store.docs.set(`comike_products/p${i}`, { circleId: "c", createdBy: "Alice", edition: "new" });
+  await assert.rejects(store.finishEvent("e", "Alice"), /400件は既刊に変更済み/);
+  assert.equal(store.docs.get("comike_events/e").completedBy, undefined);
+  assert.equal(store.docs.get("comike_products/p400").edition, "new");
+  assert.equal(await store.finishEvent("e", "Alice"), 1);
+  assert.equal(store.docs.get("comike_products/p400").edition, "existing");
+  assert.equal(store.docs.get("comike_events/e").completedBy.Alice, "time");
+});
+
+test("event completion rechecks products and membership before writing", async () => {
+  const store = await setup({ beforeTransaction: (docs) => {
+    docs.get("comike_event_circles/removed").deletedAt = "time";
+    docs.get("comike_products/edited").edition = "";
+  } });
+  store.docs.set("comike_events/e", { name: "C109" });
+  store.docs.set("comike_event_circles/kept", { eventId: "e", circleId: "c", createdBy: "Alice" });
+  store.docs.set("comike_event_circles/removed", { eventId: "e", circleId: "d", createdBy: "Alice" });
+  store.docs.set("comike_products/edited", { circleId: "c", edition: "new", createdBy: "Alice" });
+  store.docs.set("comike_products/removed", { circleId: "d", edition: "new", createdBy: "Alice" });
+  assert.equal(await store.finishEvent("e", "Alice"), 0);
+  assert.equal(store.docs.get("comike_products/edited").edition, "");
+  assert.equal(store.docs.get("comike_products/removed").edition, "new");
+});
 
 test("events are shared while personal collections subscribe only to their creator", async () => {
   const store = await setup();

@@ -19,6 +19,7 @@ let plansUser = "";
 let plansGeneration = 0;
 let plansReady = false;
 let storeReady = false;
+let finishingEvent = false;
 let personalUser = "";
 let personalGeneration = 0;
 const personalSubscriptions = [];
@@ -123,6 +124,7 @@ function historyText(productId) {
 function setDisabled() {
   const disabled = !isSignedIn() || !storeReady || loaded.size !== types.length;
   document.querySelectorAll(".requires-login").forEach((button) => { button.disabled = disabled; });
+  $("finishEvent").disabled = disabled || finishingEvent;
   $("syncStatus").textContent = failures.size ? "同期エラー" : loaded.size < types.length
     ? "データを読み込み中です..." : isSignedIn() && !plansReady ? "購入予定を読み込み中です..." : "Firestore同期済み";
 }
@@ -176,6 +178,9 @@ function render() {
   }
   $("eventTitle").textContent = event.name;
   $("eventAddress").innerHTML = addressLink(event.address);
+  const completed = isSignedIn() && Boolean(event.completedBy?.[session.userName]);
+  $("eventCompletionStatus").hidden = !completed;
+  $("finishEvent").textContent = completed ? "終了処理を再実行" : "イベント終了";
   const multiDay = event.eventType === "multi";
   $("eventDays").hidden = !multiDay;
   $("eventDays").innerHTML = multiDay
@@ -514,6 +519,28 @@ document.addEventListener("click", async (event) => {
   if (button.id === "backEvents") { activeEvent = ""; activeDay = 0; render(); return; }
   if (button.dataset.event) { activeEvent = button.dataset.event; activeDay = 0; activeTab = "events"; render(); return; }
   if (button.dataset.eventDay) { activeDay = Number(button.dataset.eventDay); render(); return; }
+  if (button.id === "finishEvent") {
+    if (!requireLogin() || finishingEvent) return;
+    const currentEvent = data.events.find((item) => item.id === activeEvent && !item.deletedAt);
+    if (!currentEvent) { notify("イベントが見つかりません"); return; }
+    if (!confirm(`「${currentEvent.name}」の終了処理を行いますか？\nあなたがイベントに追加したサークルの新刊をすべて既刊に変更します。購入状態は変更されません。`)) return;
+    const userName = session.userName;
+    finishingEvent = true;
+    clearError("finishEvent");
+    setDisabled();
+    try {
+      const count = await store.finishEvent(currentEvent.id, userName);
+      notify(`${userName}の終了処理が完了しました（${count}件を既刊に変更）`);
+    } catch (error) {
+      const message = error.message || "終了処理に失敗しました。通信状況を確認してください";
+      showError("finishEvent", message, error);
+      notify(message);
+    } finally {
+      finishingEvent = false;
+      render();
+    }
+    return;
+  }
   if (button.id === "addEventCircleDay") {
     const currentEvent = data.events.find((item) => item.id === activeEvent);
     if (currentEvent?.eventType === "multi") addEventDayRow(currentEvent.dayCount);
@@ -733,6 +760,7 @@ function connectPersonalData() {
     loaded.delete(type);
     clearError(type);
   }
+  clearError("finishEvent");
   for (const id of ["circleModal", "productModal", "eventCircleModal", "planModal", "budgetModal"]) modal(id, false);
   if (!next) {
     personalTypes.forEach((type) => loaded.add(type));
@@ -777,7 +805,7 @@ async function initialize() {
     showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
   }
   try {
-    store = await import("./store.mjs?v=0.1.9");
+    store = await import("./store.mjs?v=0.1.10");
     storeReady = true;
     connectPlans();
     connectPersonalData();
