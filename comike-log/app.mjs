@@ -1,4 +1,4 @@
-import { calculateBudget, compareNames, compareNewFirst, editionLabel, escapeHtml as esc, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.18";
+import { calculateBudget, compareNames, compareNewFirst, editionLabel, escapeHtml as esc, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.23";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 import { compressMemoImage } from "./memo-image.mjs?v=0.1.21";
 
@@ -125,6 +125,12 @@ function historyText(productId) {
   return history.map((plan) => `${plan.status === "bought" ? "購入済み" : "完売"}: ${eventName(plan.eventId)}`).join(" / ");
 }
 
+function historyHtml(productId) {
+  const labels = { bought: "購入済み", soldout: "完売", planned: "未購入" };
+  return productHistory(ownPlans(), productId).map((plan) =>
+    `<p class="product-history history-${plan.status}">${labels[plan.status]}: ${esc(eventName(plan.eventId))}</p>`).join("");
+}
+
 function wasPurchased(productId) {
   return ownPlans().some((plan) => plan.productId === productId && plan.status === "bought");
 }
@@ -181,7 +187,7 @@ function render() {
   $("productsTitle").textContent = `${circleName(activeCircle)}の同人誌`;
   $("productsList").innerHTML = activeProducts.length ? activeProducts.map((product) => `
     <article class="card"><h2>${editionBadge(product)}${esc(product.name)}</h2><p>${esc(circleName(product.circleId))} · ${esc(product.type)} · ${yen(product.price)}</p>
-    ${historyText(product.id) ? `<p class="warning">${esc(historyText(product.id))}</p>` : ""}
+    ${historyHtml(product.id)}
     ${canManage(product) ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-product="${esc(product.id)}">編集</button>
     ${(isAdmin() || product.createdBy === session.userName) ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-product="${esc(product.id)}">削除</button>` : ""}</div>` : ""}
     </article>`).join("")

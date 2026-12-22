@@ -22,6 +22,10 @@ button { cursor: pointer; }
 .muted, #syncStatus { color: #6b645e; font-size: 0.82rem; }
 .error { color: #b91c1c; }
 .warning { color: #b45309; font-size: 0.84rem; font-weight: 700; }
+.product-history { font-size: 0.84rem; font-weight: 700; }
+.history-bought { color: #15803d; }
+.history-soldout { color: #b91c1c; }
+.history-planned { color: #a16207; }
 .warning:empty, .error:empty { display: none; }
 .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .card-actions .btn-danger-ghost { background: #fff1f2; border: 1px solid #fecdd3; color: #be123c; font-weight: 700; padding: 5px 9px; border-radius: 8px; font-size: 0.76rem; }

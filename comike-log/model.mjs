@@ -27,6 +27,12 @@ export function compareNewFirst(first, second) {
   return Number(second?.edition === "new") - Number(first?.edition === "new");
 }
 
+export function productHistory(plans, productId) {
+  return plans.filter((plan) => plan.productId === productId &&
+    ["planned", "bought", "soldout"].includes(plan.status))
+    .sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0));
+}
+
 const nameCollator = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
 
 export function compareNames(first, second) {

@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBudget, compareNames, compareNewFirst, editionLabel, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+import { calculateBudget, compareNames, compareNewFirst, editionLabel, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+
+test("product history includes each purchase state in event addition order", () => {
+  const plans = [
+    { eventId: "later", productId: "p", status: "planned", createdAt: { toMillis: () => 30 } },
+    { eventId: "other", productId: "other", status: "bought" },
+    { eventId: "first", productId: "p", status: "bought", createdAt: { toMillis: () => 10 } },
+    { eventId: "middle", productId: "p", status: "soldout", createdAt: { toMillis: () => 20 } },
+    { eventId: "invalid", productId: "p", status: "unknown" }
+  ];
+  assert.deepEqual(productHistory(plans, "p").map((plan) => plan.eventId), ["first", "middle", "later"]);
+  assert.equal(plans[0].eventId, "later");
+});
 
 test("selection names sort in Japanese order and match normalized input", () => {
   const names = ["さくら", "あおい", "かぜ"].map((name) => ({ name })).sort(compareNames);
