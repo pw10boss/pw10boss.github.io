@@ -177,7 +177,7 @@ function render() {
       ${canManage(event) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event="${esc(event.id)}" aria-label="${esc(event.name)}を削除" title="イベントを削除">${removeIcon}</button>` : ""}
       <h2><button type="button" class="event-title" data-event="${esc(event.id)}">${esc(event.name)}</button></h2><p class="event-list-address">${addressLink(event.address)}</p>
       <p class="muted">${event.startDate ? esc(event.startDate + (event.endDate && event.endDate !== event.startDate ? ` 〜 ${event.endDate}` : "")) : "開催日未設定"}${isSignedIn() && event.completedBy?.[session.userName] ? " · 終了処理済み" : ""}</p>
-      ${canManage(event) ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-event="${esc(event.id)}">開催日を編集</button></div>` : ""}
+      <div class="card-actions"><button type="button" class="btn-secondary" data-event="${esc(event.id)}">サークル一覧</button>${canManage(event) ? `<button type="button" class="btn-secondary requires-login" data-edit-event="${esc(event.id)}">編集</button>` : ""}</div>
     </article>`).join("")
     : '<p class="muted">イベントはまだ登録されていません。</p>';
   const activeCircles = data.circles.filter((circle) => !circle.deletedAt);
