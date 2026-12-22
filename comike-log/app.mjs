@@ -1,4 +1,4 @@
-import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, displayLocationPairs, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatLocationPairs, getLocationPairs, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.32";
+import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, displayLocationPairs, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatLocationPairs, getLocationPairs, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.33";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 import { compressMemoImage } from "./memo-image.mjs?v=0.1.21";
 
@@ -224,7 +224,9 @@ function render() {
   $("selectedEventDay").textContent = activeDay ? `${activeDay}日目のサークル` : "";
   $("eventCirclesList").hidden = multiDay && !activeDay;
   const eventCircles = data.eventCircles.filter((item) => item.eventId === activeEvent && !item.deletedAt &&
-    data.circles.some((circle) => circle.id === item.circleId));
+    data.circles.some((circle) => circle.id === item.circleId)).map((item) => ({
+    ...item, locations: displayLocationPairs(getLocationPairs(item.locationPairs, item.locations))
+  }));
   const activeEventCircleIds = new Set(eventCircles.map((item) => item.id));
   const plans = ownPlans().filter((item) => item.eventId === activeEvent &&
     activeEventCircleIds.has(item.eventCircleId) && productById(item.productId));
@@ -1101,7 +1103,7 @@ async function initialize() {
     showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
   }
   try {
-    store = await import("./store.mjs?v=0.1.15");
+    store = await import("./store.mjs?v=0.1.16");
     storeReady = true;
     connectPlans();
     connectPersonalData();

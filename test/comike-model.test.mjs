@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, displayLocationPairs, editionLabel, eventDatePassed, eventDates, formatDayLocations, formatLocationPairs, getLocationPairs, locationPairLabel, locationPairsFromLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
 
-test("placement pairs are optional, display with a hyphen, and retain legacy entries", () => {
+test("placement pairs are optional, display with a space, and retain legacy entries", () => {
   const pairs = formatLocationPairs([
     { location1: "東A", location2: "10b" },
     { location1: "西1", location2: "" },
@@ -15,10 +15,10 @@ test("placement pairs are optional, display with a hyphen, and retain legacy ent
     { day: 0, location1: "", location2: "20a" },
     { day: 0, location1: "", location2: "" }
   ]);
-  assert.equal(locationPairLabel(pairs[0]), "東A-10b");
+  assert.equal(locationPairLabel(pairs[0]), "東A 10b");
   assert.equal(locationPairLabel(pairs[1]), "西1");
   assert.equal(locationPairLabel(pairs[2]), "20a");
-  assert.deepEqual(displayLocationPairs(pairs), ["東A-10b", "西1", "20a"]);
+  assert.deepEqual(displayLocationPairs(pairs), ["東A 10b", "西1", "20a"]);
   const legacy = locationPairsFromLocations(["1日目 東A-10b", "2日目"]);
   assert.deepEqual(legacy, [
     { day: 1, location1: "東A-10b", location2: "" },
@@ -27,6 +27,11 @@ test("placement pairs are optional, display with a hyphen, and retain legacy ent
   assert.deepEqual(getLocationPairs([pairs[0]], ["東A-10b", "旧配置"]), [
     pairs[0], { day: 0, location1: "旧配置", location2: "" }
   ]);
+  const existing = [{ day: 1, location1: "東A", location2: "10b" }];
+  assert.deepEqual(getLocationPairs(existing, ["1日目 東A-10b", "2日目 西1"]), [
+    existing[0], { day: 2, location1: "西1", location2: "" }
+  ]);
+  assert.deepEqual(displayLocationPairs(getLocationPairs(existing, ["1日目 東A-10b"])), ["1日目 東A 10b"]);
 });
 
 test("multi-day placement pairs require a valid day, but both placement fields stay optional", () => {

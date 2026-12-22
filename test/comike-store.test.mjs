@@ -336,14 +336,28 @@ test("placement pairs are saved, edited, and merged without losing the legacy di
   await store.createEventCircle("e", "c", [], null, "Alice", true, null, firstDay);
   const id = "comike_event_circles/user__Alice__e__c";
   assert.deepEqual(Array.from(store.docs.get(id).locationPairs, (pair) => ({ ...pair })), firstDay);
-  assert.deepEqual(Array.from(store.docs.get(id).locations), ["1日目 東A-10b"]);
+  assert.deepEqual(Array.from(store.docs.get(id).locations), ["1日目 東A 10b"]);
   await store.createEventCircle("e", "c", [], null, "Alice", true, null, secondDay);
   assert.deepEqual(Array.from(store.docs.get(id).locationPairs, (pair) => ({ ...pair })), [...firstDay, ...secondDay]);
-  assert.deepEqual(Array.from(store.docs.get(id).locations), ["1日目 東A-10b", "2日目 西1"]);
+  assert.deepEqual(Array.from(store.docs.get(id).locations), ["1日目 東A 10b", "2日目 西1"]);
   const edited = [{ day: 1, location1: "東B", location2: "20a" }];
   await store.setEventCircleLocations("user__Alice__e__c", [], 1, "Alice", edited);
   assert.deepEqual(Array.from(store.docs.get(id).locationPairs, (pair) => ({ ...pair })), edited);
-  assert.deepEqual(Array.from(store.docs.get(id).locations), ["1日目 東B-20a"]);
+  assert.deepEqual(Array.from(store.docs.get(id).locations), ["1日目 東B 20a"]);
+});
+
+test("merging a previously saved hyphenated placement does not duplicate it", async () => {
+  const store = await setup();
+  const id = "comike_event_circles/user__Alice__e__c";
+  store.docs.set(id, {
+    createdBy: "Alice", locations: ["1日目 東A-10b"],
+    locationPairs: [{ day: 1, location1: "東A", location2: "10b" }]
+  });
+  await store.createEventCircle("e", "c", [], null, "Alice", true, null,
+    [{ day: 2, location1: "西B", location2: "20a" }]);
+  const entry = store.docs.get(id);
+  assert.deepEqual(Array.from(entry.locations), ["1日目 東A 10b", "2日目 西B 20a"]);
+  assert.equal(entry.locationPairs.length, 2);
 });
 
 test("multi-day additions preserve the existing circle and its ownership", async () => {

@@ -116,7 +116,7 @@ export function formatLocationPairs(rows, eventType, dayCount) {
 export function locationPairLabel(pair) {
   const first = String(pair?.location1 ?? "").trim();
   const second = String(pair?.location2 ?? "").trim();
-  return first && second ? `${first}-${second}` : first || second;
+  return first && second ? `${first} ${second}` : first || second;
 }
 
 export function locationPairsFromLocations(locations = []) {
@@ -138,6 +138,12 @@ export function getLocationPairs(locationPairs, locations = []) {
     day: pair.day, location1: pair.location1.trim(), location2: pair.location2.trim()
   })) : [];
   const represented = new Set(displayLocationPairs(saved));
+  for (const pair of saved) {
+    if (pair.location1 && pair.location2) {
+      const label = `${pair.location1}-${pair.location2}`;
+      represented.add(pair.day ? `${pair.day}日目 ${label}` : label);
+    }
+  }
   const unrepresented = (Array.isArray(locations) ? locations : []).flatMap((value) =>
     String(value ?? "").split(/\r?\n/).map((text) => text.trim()).filter((text) => text && !represented.has(text)));
   return [...saved, ...locationPairsFromLocations(unrepresented)];

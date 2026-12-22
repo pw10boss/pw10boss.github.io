@@ -2,7 +2,7 @@ import {
   collection, doc, onSnapshot, addDoc, updateDoc, runTransaction, serverTimestamp, query, where, getDocsFromServer
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 import { db } from "/home/firebase.mjs?v=0.3.2";
-import { displayLocationPairs, eventDatePassed, getLocationPairs, locationPairsFromLocations, parsePriority } from "./model.mjs?v=0.1.32";
+import { displayLocationPairs, eventDatePassed, getLocationPairs, locationPairsFromLocations, parsePriority } from "./model.mjs?v=0.1.33";
 
 const collections = {
   events: "comike_events",
