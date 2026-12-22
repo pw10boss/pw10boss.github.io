@@ -256,8 +256,7 @@ function render() {
       <div class="circle-plans"${expanded ? "" : " hidden"}>
       ${!isSignedIn() ? '<p class="muted">ログインすると購入予定を利用できます。</p>' : !plansReady ? '<p class="muted">購入予定を読み込み中です...</p>' : circlePlans.length ? circlePlans.map((plan) => {
         const product = productById(plan.productId);
-        const status = plan.status === "bought" ? "購入済み" : plan.status === "soldout" ? "完売" : "未購入";
-        return `<div class="plan"><div class="plan-title"><strong>${editionBadge(product)}${esc(product?.name || "不明な商品")} · ${yen(plan.price)}</strong><span class="badge ${esc(plan.status)}">${status}</span></div>
+        return `<div class="plan"><div class="plan-title"><strong>${editionBadge(product)}${esc(product?.name || "不明な商品")} · ${yen(plan.price)}</strong></div>
           <div class="card-actions"><button class="btn-secondary requires-login plan-bought" type="button" data-plan-status="${esc(plan.id)}" data-status="${plan.status === "bought" ? "planned" : "bought"}" aria-pressed="${plan.status === "bought"}" ${plan.status === "bought" ? 'title="押すと購入済みを取り消します"' : ""}>購入済み</button>
           ${plan.status !== "bought" ? `<button class="btn-secondary requires-login plan-soldout" type="button" data-plan-status="${esc(plan.id)}" data-status="${plan.status === "soldout" ? "planned" : "soldout"}" aria-pressed="${plan.status === "soldout"}" ${plan.status === "soldout" ? 'title="押すと完売を取り消します"' : ""}>完売</button>` : ""}
           ${plan.status === "planned" ? `<button class="btn-ghost requires-login" type="button" data-remove-plan="${esc(plan.id)}">予定から外す</button>` : ""}</div></div>`;
