@@ -266,29 +266,33 @@ function setupEventCircleLocations(event, entry) {
 }
 
 function renderEventCircleChoices() {
-  const choices = [
-    `<button class="circle-choice" type="button" data-select-circle="__new" aria-pressed="${selectedEventCircle === "__new"}">
-      <span class="circle-avatar-image" aria-hidden="true">＋</span><span class="circle-choice-info"><span class="circle-choice-name">新しいサークルを登録</span><span class="circle-choice-author">一覧にないサークルはこちら</span></span>
-    </button>`,
-    ...data.circles.filter((circle) => !circle.deletedAt).sort(compareNames).map((circle) => `
-      <button class="circle-choice" type="button" data-select-circle="${esc(circle.id)}" aria-pressed="${selectedEventCircle === circle.id}">
+  const search = $("eventCircleSearch").value.trim();
+  const choices = data.circles.filter((circle) => !circle.deletedAt &&
+    (!search || nameIncludes(circle.name, search) || nameIncludes(circle.author, search))).sort(compareNames);
+  $("eventCircleNewChoice").setAttribute("aria-pressed", String(selectedEventCircle === "__new"));
+  $("eventCircleNewChoice").disabled = Boolean(editingCircle);
+  $("eventCircleChoices").innerHTML = choices.length ? choices.map((circle) => `
+      <button class="circle-choice" type="button" data-select-circle="${esc(circle.id)}" aria-pressed="${selectedEventCircle === circle.id}" ${editingCircle ? "disabled" : ""}>
         ${circleAvatarHtml(circle, "circle-avatar-image")}
         <span class="circle-choice-info"><span class="circle-choice-name">${esc(circle.name)}</span><span class="circle-choice-author">作者: ${esc(circle.author || "未登録")}</span></span>
-      </button>`)
-  ];
-  $("eventCircleChoices").innerHTML = choices.join("");
+      </button>`).join("") : '<p class="muted">該当するサークルはありません。</p>';
   $("eventCircleSelectionError").hidden = true;
 }
 
 function renderCircleSuggestions() {
-  const matches = data.circles.filter((circle) =>
-    !circle.deletedAt && nameIncludes(circle.name, $("eventNewCircleName").value)).sort(compareNames);
-  $("eventCircleSuggestions").innerHTML = matches.map((circle) => `
-    <button class="circle-choice" type="button" data-select-circle="${esc(circle.id)}">
-      ${circleAvatarHtml(circle, "circle-avatar-image")}
-      <span class="circle-choice-info"><span class="circle-choice-name">${esc(circle.name)}</span><span class="circle-choice-author">作者: ${esc(circle.author || "未登録")}</span></span>
-    </button>`).join("");
-  $("eventCircleSuggestionsField").hidden = !matches.length;
+  for (const [input, property, field, list] of [
+    ["eventNewCircleName", "name", "eventCircleSuggestionsField", "eventCircleSuggestions"],
+    ["eventNewCircleAuthor", "author", "eventCircleAuthorSuggestionsField", "eventCircleAuthorSuggestions"]
+  ]) {
+    const matches = data.circles.filter((circle) =>
+      !circle.deletedAt && nameIncludes(circle[property], $(input).value)).sort(compareNames);
+    $(list).innerHTML = matches.map((circle) => `
+      <button class="circle-choice" type="button" data-select-circle="${esc(circle.id)}">
+        ${circleAvatarHtml(circle, "circle-avatar-image")}
+        <span class="circle-choice-info"><span class="circle-choice-name">${esc(circle.name)}</span><span class="circle-choice-author">作者: ${esc(circle.author || "未登録")}</span></span>
+      </button>`).join("");
+    $(field).hidden = !matches.length;
+  }
 }
 
 function updateNewCircleFields() {
@@ -527,6 +531,7 @@ document.addEventListener("click", async (event) => {
   if (button.dataset.selectCircle) {
     if (editingCircle) return;
     selectedEventCircle = button.dataset.selectCircle;
+    if (button.closest("#eventCircleSuggestionsField, #eventCircleAuthorSuggestionsField")) $("eventCircleSearch").value = "";
     renderEventCircleChoices();
     updateNewCircleFields();
     return;
@@ -717,9 +722,9 @@ document.addEventListener("click", async (event) => {
     $("eventCircleSelectionError").hidden = true;
     $("eventCircleChoices").classList.toggle("editing", Boolean(editingCircle));
     $("eventCircleForm").reset();
+    $("eventCircleSearchField").hidden = Boolean(editingCircle);
     renderCircleSuggestions();
     renderEventCircleChoices();
-    if (editingCircle) $("eventCircleChoices").querySelectorAll("button").forEach((choice) => { choice.disabled = true; });
     try { setupEventCircleLocations(data.events.find((item) => item.id === activeEvent), entry); }
     catch (error) { notify(error.message); return; }
     if (!editingCircle) resetAvatar("eventCircle");
@@ -769,6 +774,16 @@ $("eventType").addEventListener("change", () => { $("eventDayCountField").hidden
 $("planNewName").addEventListener("input", updatePurchaseWarning);
 $("planNewName").addEventListener("input", renderProductSuggestions);
 $("eventNewCircleName").addEventListener("input", renderCircleSuggestions);
+$("eventNewCircleAuthor").addEventListener("input", renderCircleSuggestions);
+$("eventCircleSearch").addEventListener("input", () => {
+  const search = $("eventCircleSearch").value.trim();
+  const selected = data.circles.find((circle) => circle.id === selectedEventCircle && !circle.deletedAt);
+  if (selected && search && !nameIncludes(selected.name, search) && !nameIncludes(selected.author, search)) {
+    selectedEventCircle = "";
+    updateNewCircleFields();
+  }
+  renderEventCircleChoices();
+});
 setupAvatarInput("circle");
 setupAvatarInput("eventCircle");
 
