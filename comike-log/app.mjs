@@ -250,7 +250,7 @@ function render() {
   if (!locationOptions.includes(activeLocation)) activeLocation = "";
   const locationFilter = $("eventLocationFilter");
   locationFilter.hidden = multiDay && !activeDay;
-  locationFilter.innerHTML = option("", "配置1：すべて") + locationOptions.map((location) => option(location, location)).join("");
+  locationFilter.innerHTML = option("", "すべて") + locationOptions.map((location) => option(location, location)).join("");
   locationFilter.value = activeLocation;
   const visibleCircles = activeLocation ? dayCircles.filter((entry) => location1s(entry).includes(activeLocation)) : dayCircles;
   const circlesById = new Map(data.circles.map((circle) => [circle.id, circle]));
