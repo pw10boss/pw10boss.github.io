@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBudget, compareNewFirst, editionLabel, formatDayLocations, locationsForDay, parseEdition, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+import { calculateBudget, compareNames, compareNewFirst, editionLabel, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+
+test("selection names sort in Japanese order and match normalized input", () => {
+  const names = ["さくら", "あおい", "かぜ"].map((name) => ({ name })).sort(compareNames);
+  assert.deepEqual(names.map((item) => item.name), ["あおい", "かぜ", "さくら"]);
+  assert.equal(nameIncludes("サークルＡ", "さーくるa"), true);
+  assert.equal(nameIncludes("あおい", ""), false);
+  assert.equal(nameIncludes("あおい", "さくら"), false);
+});
 
 test("sums exact change per circle, not after combining the totals", () => {
   const result = calculateBudget([

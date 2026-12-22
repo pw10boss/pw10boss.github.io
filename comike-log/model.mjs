@@ -27,6 +27,19 @@ export function compareNewFirst(first, second) {
   return Number(second?.edition === "new") - Number(first?.edition === "new");
 }
 
+const nameCollator = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
+
+export function compareNames(first, second) {
+  return nameCollator.compare(first.name, second.name);
+}
+
+export function nameIncludes(name, search) {
+  const normalize = (value) => String(value ?? "").normalize("NFKC").toLowerCase().trim()
+    .replace(/[ァ-ヶ]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0x60));
+  const term = normalize(search);
+  return Boolean(term) && normalize(name).includes(term);
+}
+
 export function parseLocations(text) {
   return [...new Set(String(text).split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
 }
