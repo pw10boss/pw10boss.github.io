@@ -1,4 +1,4 @@
-import { calculateBudget, compareNames, compareNewFirst, editionLabel, escapeHtml as esc, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.23";
+import { calculateBudget, compareNames, compareNewFirst, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.24";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 import { compressMemoImage } from "./memo-image.mjs?v=0.1.21";
 
@@ -13,6 +13,7 @@ let activeDay = 0;
 let activeTab = "events";
 let planCircle = "";
 let editingCircle = "";
+let editingEvent = "";
 let editingCircleRecord = "";
 let editingProductRecord = "";
 let editingMemoRecord = "";
@@ -22,7 +23,9 @@ let plansUser = "";
 let plansGeneration = 0;
 let plansReady = false;
 let storeReady = false;
-let finishingEvent = false;
+let automaticRunning = false;
+let automaticTimer;
+let automaticPending = false;
 let personalUser = "";
 let personalGeneration = 0;
 const personalSubscriptions = [];
@@ -139,7 +142,6 @@ function setDisabled() {
   const disabled = !isSignedIn() || !storeReady || !types.every((type) => loaded.has(type));
   document.querySelectorAll(".requires-login").forEach((button) => { button.disabled = disabled; });
   document.querySelectorAll(".requires-memo").forEach((button) => { button.disabled = disabled || !loaded.has("memos"); });
-  document.querySelectorAll("[data-finish-event]").forEach((button) => { button.disabled = disabled || finishingEvent; });
   $("syncStatus").textContent = failures.size ? "同期エラー" : !types.every((type) => loaded.has(type))
     ? "データを読み込み中です..." : isSignedIn() && !plansReady ? "購入予定を読み込み中です..." : "Firestore同期済み";
 }
@@ -172,7 +174,8 @@ function render() {
     <article class="card event-card">
       ${canManage(event) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event="${esc(event.id)}" aria-label="${esc(event.name)}を削除" title="イベントを削除">${removeIcon}</button>` : ""}
       <h2><button type="button" class="event-title" data-event="${esc(event.id)}">${esc(event.name)}</button></h2><p class="event-list-address">${addressLink(event.address)}</p>
-      <div class="card-actions"><button type="button" class="btn-secondary requires-login" data-finish-event="${esc(event.id)}" disabled>${isSignedIn() && event.completedBy?.[session.userName] ? "イベント終了を取り消す" : "イベント終了"}</button>${isSignedIn() && event.completedBy?.[session.userName] ? '<span class="muted">終了処理済み</span>' : ""}</div>
+      <p class="muted">${event.startDate ? esc(event.startDate + (event.endDate && event.endDate !== event.startDate ? ` 〜 ${event.endDate}` : "")) : "開催日未設定"}${isSignedIn() && event.completedBy?.[session.userName] ? " · 終了処理済み" : ""}</p>
+      ${canManage(event) ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-event="${esc(event.id)}">開催日を編集</button></div>` : ""}
     </article>`).join("")
     : '<p class="muted">イベントはまだ登録されていません。</p>';
   const activeCircles = data.circles.filter((circle) => !circle.deletedAt);
@@ -535,12 +538,13 @@ function attachForm(id, handler) {
 
 attachForm("eventForm", () => {
   const eventType = $("eventType").value;
-  const dayCount = eventType === "multi" ? Number($("eventDayCount").value) : 1;
-  if (!["single", "multi"].includes(eventType) || !Number.isInteger(dayCount) ||
-      dayCount < (eventType === "multi" ? 2 : 1) || dayCount > 10) throw new Error("開催日数を確認してください");
-  return store.create("events", {
-    name: required("eventName", "イベント名"), address: $("eventLocation").value.trim(), eventType, dayCount
-  }, session.userName);
+  const start = $("eventStartDate").value;
+  const dates = eventDates(start, eventType === "multi" ? $("eventEndDate").value : start, eventType);
+  return editingEvent
+    ? store.update("events", editingEvent, dates, session.userName)
+    : store.create("events", {
+      name: required("eventName", "イベント名"), address: $("eventLocation").value.trim(), ...dates
+    }, session.userName);
 });
 attachForm("circleForm", () => {
   const values = {
@@ -650,37 +654,26 @@ document.addEventListener("click", async (event) => {
   }
   if (button.dataset.event) { activeEvent = button.dataset.event; activeDay = 0; activeTab = "events"; render(); return; }
   if (button.dataset.eventDay) { activeDay = Number(button.dataset.eventDay); render(); return; }
-  if (button.dataset.finishEvent) {
-    if (!requireLogin() || finishingEvent) return;
-    const currentEvent = data.events.find((item) => item.id === button.dataset.finishEvent && !item.deletedAt);
-    if (!currentEvent) { notify("イベントが見つかりません"); return; }
-    const userName = session.userName;
-    const completion = currentEvent.completedBy?.[userName];
-    const message = completion
-      ? completion.version === 2
-        ? `「${currentEvent.name}」の終了を取り消しますか？\nこの終了処理で既刊にした商品を新刊に戻します。購入状態は変更されません。`
-        : `「${currentEvent.name}」の終了を取り消しますか？\n以前の終了処理は変更前の記録がないため、新刊には自動で戻せません。必要な商品は編集してください。購入状態は変更されません。`
-      : `「${currentEvent.name}」の終了処理を行いますか？\nこのイベントの購入予定に追加した新刊を既刊に変更します。購入状態は変更されません。`;
-    if (!confirm(message)) return;
-    finishingEvent = true;
-    clearError("finishEvent");
-    setDisabled();
-    try {
-      if (completion) {
-        const result = await store.reopenEvent(currentEvent.id, userName);
-        notify(result.legacy ? "終了を取り消しました。以前の商品は手動で編集してください" : `終了を取り消しました（${result.count}件を新刊に変更）`);
-      } else {
-        const count = await store.finishEvent(currentEvent.id, userName);
-        notify(`${userName}の終了処理が完了しました（${count}件を既刊に変更）`);
-      }
-    } catch (error) {
-      const message = error.message || "終了処理に失敗しました。通信状況を確認してください";
-      showError("finishEvent", message, error);
-      notify(message);
-    } finally {
-      finishingEvent = false;
-      render();
-    }
+  if (button.dataset.editEvent) {
+    if (!requireLogin()) return;
+    const item = data.events.find((event) => event.id === button.dataset.editEvent && !event.deletedAt);
+    if (!item || !canManage(item)) return;
+    editingEvent = item.id;
+    $("eventForm").reset();
+    $("eventName").value = item.name;
+    $("eventLocation").value = item.address || "";
+    $("eventName").readOnly = true;
+    $("eventLocation").readOnly = true;
+    $("eventType").value = item.eventType === "multi" ? "multi" : "single";
+    $("eventType").disabled = true;
+    $("eventStartDate").value = item.startDate || "";
+    $("eventEndDate").value = item.endDate || "";
+    $("eventEndDateField").hidden = $("eventType").value !== "multi";
+    $("eventEndDate").required = $("eventType").value === "multi";
+    $("eventDateHint").hidden = false;
+    $("eventModalTitle").textContent = "開催日を編集";
+    $("eventSubmit").textContent = "保存";
+    modal("eventModal");
     return;
   }
   if (button.id === "addEventCircleDay") {
@@ -696,8 +689,16 @@ document.addEventListener("click", async (event) => {
   if (button.dataset.open) {
     if (!requireLogin()) return;
     if (button.dataset.open === "eventModal") {
+      editingEvent = "";
       $("eventForm").reset();
-      $("eventDayCountField").hidden = true;
+      $("eventName").readOnly = false;
+      $("eventLocation").readOnly = false;
+      $("eventType").disabled = false;
+      $("eventEndDateField").hidden = true;
+      $("eventEndDate").required = false;
+      $("eventDateHint").hidden = true;
+      $("eventModalTitle").textContent = "イベント登録";
+      $("eventSubmit").textContent = "登録";
     }
     if (button.dataset.open === "circleModal") {
       editingCircleRecord = "";
@@ -895,7 +896,11 @@ document.querySelectorAll(".modal-backdrop").forEach((backdrop) => backdrop.addE
   if (event.target === backdrop) modal(backdrop.id, false);
 }));
 $("planProduct").addEventListener("change", updateNewProductFields);
-$("eventType").addEventListener("change", () => { $("eventDayCountField").hidden = $("eventType").value !== "multi"; });
+$("eventType").addEventListener("change", () => {
+  const multi = $("eventType").value === "multi";
+  $("eventEndDateField").hidden = !multi;
+  $("eventEndDate").required = multi;
+});
 $("planNewName").addEventListener("input", updatePurchaseWarning);
 $("planNewName").addEventListener("input", renderProductSuggestions);
 $("eventNewCircleName").addEventListener("input", renderCircleSuggestions);
@@ -911,6 +916,55 @@ $("eventCircleSearch").addEventListener("input", () => {
 });
 setupAvatarInput("circle");
 setupAvatarInput("eventCircle");
+
+function scheduleAutomatic(delay = 250) {
+  if (automaticRunning) {
+    automaticPending = true;
+    return;
+  }
+  clearTimeout(automaticTimer);
+  automaticTimer = setTimeout(processAutomaticEvents, delay);
+}
+
+async function processAutomaticEvents() {
+  if (!store || !isSignedIn() || !plansReady ||
+      !["events", "products", "eventCircles"].every((type) => loaded.has(type))) return;
+  const userName = session.userName;
+  const generation = personalGeneration;
+  automaticRunning = true;
+  automaticPending = false;
+  let failed = false;
+  try {
+    const events = data.events.filter((event) => !event.deletedAt && event.endDate);
+    for (const event of events) {
+      if (generation !== personalGeneration || userName !== session.userName) break;
+      const needsUndo = event.completedBy?.[userName]?.automatic || data.products.some((product) =>
+        !product.deletedAt && product.editionCompletionEvent === event.id && product.editionCompletionAutomatic);
+      if (!eventDatePassed(event.endDate) && needsUndo) await store.reopenEvent(event.id, userName, true);
+    }
+    for (const event of events.filter((item) => eventDatePassed(item.endDate)).sort((a, b) => a.endDate.localeCompare(b.endDate))) {
+      if (generation !== personalGeneration || userName !== session.userName) break;
+      const needsUpdate = data.plans.some((plan) => {
+        const entry = data.eventCircles.find((item) => item.id === plan.eventCircleId && !item.deletedAt);
+        const product = data.products.find((item) => item.id === plan.productId && !item.deletedAt);
+        return plan.eventId === event.id && entry?.eventId === event.id && entry.circleId === plan.circleId &&
+          product?.circleId === plan.circleId && product.edition === "new";
+      });
+      if (!event.completedBy?.[userName] || needsUpdate) await store.finishEvent(event.id, userName, true);
+    }
+    if (generation === personalGeneration) clearError("finishEvent");
+  } catch (error) {
+    failed = true;
+    if (generation === personalGeneration) {
+      showError("finishEvent", "イベントの自動終了処理に失敗しました。通信状況を確認してください。自動的に再試行します。", error);
+    }
+  } finally {
+    automaticRunning = false;
+    if (failed) scheduleAutomatic(30000);
+    else if (automaticPending) scheduleAutomatic();
+    render();
+  }
+}
 
 function connectPlans() {
   const next = isSignedIn() && store ? session.userName : "";
@@ -928,6 +982,7 @@ function connectPlans() {
     plansReady = true;
     clearError("plans");
     render();
+    scheduleAutomatic();
   }, (error) => {
     if (generation !== plansGeneration) return;
     plansReady = false;
@@ -963,6 +1018,7 @@ function connectPersonalData() {
       loaded.add(type);
       clearError(type);
       render();
+      if (type === "products" || type === "eventCircles") scheduleAutomatic();
     }, (error) => {
       if (generation !== personalGeneration) return;
       data[type] = [];
@@ -995,7 +1051,7 @@ async function initialize() {
     showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
   }
   try {
-    store = await import("./store.mjs?v=0.1.12");
+    store = await import("./store.mjs?v=0.1.13");
     storeReady = true;
     connectPlans();
     connectPersonalData();
@@ -1005,6 +1061,7 @@ async function initialize() {
       loaded.add("events");
       clearError("events");
       render();
+      scheduleAutomatic();
     }, (error) => {
       loaded.delete("events");
       showError("events", "データを取得できませんでした。再読み込みしてください。", error);
@@ -1018,3 +1075,4 @@ async function initialize() {
 
 render();
 initialize();
+setInterval(() => scheduleAutomatic(), 60000);

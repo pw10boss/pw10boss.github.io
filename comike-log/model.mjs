@@ -114,3 +114,27 @@ export function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
+
+export function eventDates(startDate, endDate, type) {
+  const parse = (value) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error("開催日を入力してください");
+    const time = Date.parse(`${value}T00:00:00Z`);
+    if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== value) throw new Error("開催日を確認してください");
+    return time;
+  };
+  const start = parse(startDate);
+  const end = parse(endDate);
+  const dayCount = (end - start) / 86400000 + 1;
+  if (!["single", "multi"].includes(type) || dayCount < (type === "multi" ? 2 : 1) ||
+      dayCount > (type === "multi" ? 10 : 1)) throw new Error("開催日は単日または連続する2〜10日で指定してください");
+  return { startDate, endDate, dayCount, eventType: type };
+}
+
+export function eventDatePassed(endDate, now = new Date()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate || "")) return false;
+  const time = Date.parse(`${endDate}T00:00:00Z`);
+  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== endDate) return false;
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  const get = (type) => parts.find((part) => part.type === type).value;
+  return endDate < `${get("year")}-${get("month")}-${get("day")}`;
+}

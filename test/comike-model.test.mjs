@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBudget, compareNames, compareNewFirst, editionLabel, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+import { calculateBudget, compareNames, compareNewFirst, editionLabel, eventDatePassed, eventDates, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+
+test("event dates use consecutive calendar days and expire at midnight in Japan", () => {
+  assert.deepEqual(eventDates("2025-12-31", "2026-01-02", "multi"),
+    { startDate: "2025-12-31", endDate: "2026-01-02", eventType: "multi", dayCount: 3 });
+  assert.equal(eventDates("2024-02-29", "2024-02-29", "single").dayCount, 1);
+  for (const [start, end, type] of [
+    ["2025-02-29", "2025-02-29", "single"], ["2025-01-02", "2025-01-01", "multi"],
+    ["2025-01-01", "2025-01-01", "multi"], ["2025-01-01", "2025-01-11", "multi"]
+  ]) assert.throws(() => eventDates(start, end, type));
+  assert.equal(eventDatePassed("2025-12-31", new Date("2025-12-31T14:59:59Z")), false);
+  assert.equal(eventDatePassed("2025-12-31", new Date("2025-12-31T15:00:00Z")), true);
+  assert.equal(eventDatePassed("", new Date()), false);
+  assert.equal(eventDatePassed("2025-02-29", new Date("2026-01-01T00:00:00Z")), false);
+});
 
 test("product history includes each purchase state in event addition order", () => {
   const plans = [

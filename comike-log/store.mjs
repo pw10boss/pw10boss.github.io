@@ -2,6 +2,7 @@ import {
   collection, doc, onSnapshot, addDoc, updateDoc, runTransaction, serverTimestamp, query, where, getDocsFromServer
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 import { db } from "/home/firebase.mjs?v=0.3.2";
+import { eventDatePassed } from "./model.mjs?v=0.1.24";
 
 const collections = {
   events: "comike_events",
@@ -39,7 +40,7 @@ export async function create(type, data, userName) {
 }
 
 export async function update(type, id, data, userName) {
-  if (!["circles", "products", "memos"].includes(type)) throw new Error("このデータは編集できません");
+  if (!["events", "circles", "products", "memos"].includes(type)) throw new Error("このデータは編集できません");
   const item = doc(reference(type), id);
   await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(item);
@@ -47,11 +48,16 @@ export async function update(type, id, data, userName) {
         (snapshot.data().createdBy !== userName && (type === "memos" || userName !== "ADMIN"))) {
       throw new Error(type === "memos" ? "自分のメモのみ編集できます" : "自分が登録したデータ、またはADMINのみ編集できます");
     }
+    if (type === "events" &&
+        ((snapshot.data().eventType === "multi" && (data.eventType !== "multi" || data.dayCount < snapshot.data().dayCount)) ||
+         (snapshot.data().eventType !== "multi" && data.eventType === "multi"))) {
+      throw new Error("既存の参加日を保護するため、イベントの種類変更や開催日数の短縮はできません");
+    }
     const changedEdition = type === "products" &&
       ((Object.hasOwn(data, "edition") && data.edition !== snapshot.data().edition) ||
        (Object.hasOwn(data, "circleId") && data.circleId !== snapshot.data().circleId));
     transaction.update(item, {
-      ...data, ...(changedEdition ? { editionCompletionEvent: null } : {}), updatedAt: serverTimestamp()
+      ...data, ...(changedEdition ? { editionCompletionEvent: null, editionCompletionAutomatic: null } : {}), updatedAt: serverTimestamp()
     });
   });
 }
@@ -115,7 +121,7 @@ export async function removeEventCircle(id, userName) {
   });
 }
 
-export async function finishEvent(eventId, userName) {
+export async function finishEvent(eventId, userName, automatic = false) {
   if (!eventId || !userName || userName === "ゲスト") throw new Error("イベントとユーザーを確認してください");
   const [entries, products, plans] = await Promise.all([
     getDocsFromServer(query(reference("eventCircles"), where("createdBy", "==", userName))),
@@ -143,7 +149,8 @@ export async function finishEvent(eventId, userName) {
       total += await runTransaction(db, async (transaction) => {
         const eventSnapshot = await transaction.get(event);
         if (!eventSnapshot.exists() || eventSnapshot.data().deletedAt) throw new Error("イベントが見つかりません");
-        if (eventSnapshot.data().completedBy?.[userName]) throw new Error("このイベントは終了済みです");
+        if (automatic && !eventDatePassed(eventSnapshot.data().endDate)) throw new Error("イベントの日付が変更されました");
+        if (!automatic && eventSnapshot.data().completedBy?.[userName]) throw new Error("このイベントは終了済みです");
         const snapshots = await Promise.all(batch.map(async ({ plan, entry, product }) => Promise.all([
           transaction.get(plan.ref), transaction.get(entry.ref), transaction.get(product.ref)
         ])));
@@ -158,13 +165,14 @@ export async function finishEvent(eventId, userName) {
               book.createdBy === userName && !book.deletedAt && book.edition === "new" &&
               p.circleId === e.circleId && book.circleId === e.circleId) {
             transaction.update(batch[i].product.ref, {
-              edition: "existing", editionCompletionEvent: eventId, updatedAt: serverTimestamp()
+              edition: "existing", editionCompletionEvent: eventId,
+              editionCompletionAutomatic: automatic || null, updatedAt: serverTimestamp()
             });
             updated++;
           }
         }
-        if (offset + 100 >= records.length) {
-          transaction.set(event, { completedBy: { [userName]: { version: 2, at: serverTimestamp() } } }, { merge: true });
+        if (offset + 100 >= records.length && !eventSnapshot.data().completedBy?.[userName]) {
+          transaction.set(event, { completedBy: { [userName]: { version: 2, automatic, at: serverTimestamp() } } }, { merge: true });
         }
         return updated;
       });
@@ -178,10 +186,11 @@ export async function finishEvent(eventId, userName) {
   return total;
 }
 
-export async function reopenEvent(eventId, userName) {
+export async function reopenEvent(eventId, userName, automatic = false) {
   if (!eventId || !userName || userName === "ゲスト") throw new Error("イベントとユーザーを確認してください");
   const products = await getDocsFromServer(query(reference("products"), where("createdBy", "==", userName)));
-  const records = products.docs.filter((item) => item.data().editionCompletionEvent === eventId);
+  const records = products.docs.filter((item) => item.data().editionCompletionEvent === eventId &&
+    (!automatic || item.data().editionCompletionAutomatic === true));
   const event = doc(reference("events"), eventId);
   let total = 0;
   let legacy = false;
@@ -191,19 +200,20 @@ export async function reopenEvent(eventId, userName) {
       total += await runTransaction(db, async (transaction) => {
         const eventSnapshot = await transaction.get(event);
         const completion = eventSnapshot.data()?.completedBy?.[userName];
-        if (!eventSnapshot.exists() || eventSnapshot.data().deletedAt || !completion) throw new Error("終了済みのイベントが見つかりません");
-        legacy = completion.version !== 2;
+        if (!eventSnapshot.exists() || eventSnapshot.data().deletedAt || (!automatic && !completion)) throw new Error("終了済みのイベントが見つかりません");
+        if (automatic && (!eventSnapshot.data().endDate || eventDatePassed(eventSnapshot.data().endDate))) throw new Error("イベントの日付が変更されました");
+        legacy = !automatic && completion.version !== 2;
         const current = await Promise.all(batch.map((item) => transaction.get(item.ref)));
         let updated = 0;
         if (!legacy) for (let i = 0; i < batch.length; i++) {
           const snapshot = current[i], product = snapshot.data();
           if (snapshot.exists() && product.createdBy === userName && product.edition === "existing" &&
-              product.editionCompletionEvent === eventId) {
-            transaction.update(batch[i].ref, { edition: "new", editionCompletionEvent: null, updatedAt: serverTimestamp() });
+              product.editionCompletionEvent === eventId && (!automatic || product.editionCompletionAutomatic === true)) {
+            transaction.update(batch[i].ref, { edition: "new", editionCompletionEvent: null, editionCompletionAutomatic: null, updatedAt: serverTimestamp() });
             updated++;
           }
         }
-        if (offset + 100 >= records.length) {
+        if (offset + 100 >= records.length && (!automatic || completion?.automatic)) {
           transaction.set(event, { completedBy: { [userName]: null } }, { merge: true });
         }
         return updated;

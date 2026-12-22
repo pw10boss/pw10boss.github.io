@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
+import { eventDatePassed } from "../comike-log/model.mjs";
 
 async function setup({ beforeTransaction } = {}) {
   const docs = new Map();
@@ -10,8 +11,10 @@ async function setup({ beforeTransaction } = {}) {
   const source = (await readFile(new URL("../comike-log/store.mjs", import.meta.url), "utf8"))
     .replace(/import\s+\{[\s\S]*?\}\s+from\s+"https:[^"]+";\s*/g, "")
     .replace('import { db } from "/home/firebase.mjs?v=0.3.2";', "")
+    .replace('import { eventDatePassed } from "./model.mjs?v=0.1.24";', "")
     .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, removeEventCircle, removePlan, subscribe, subscribePlans, setPlanStatus, finishEvent, reopenEvent };";
   const context = {
+    eventDatePassed,
     db: {},
     collection: (_db, name) => ({ name }),
     doc: (collectionRef, id) => ({ key: `${collectionRef.name}/${id || `new${++sequence}`}`, id: id || `new${sequence}` }),
@@ -51,6 +54,66 @@ async function setup({ beforeTransaction } = {}) {
   vm.runInNewContext(source, context);
   return { ...context.exports, docs, subscriptions };
 }
+
+test("automatic completion preserves purchase status and only reverses its own changes after date edits", async () => {
+  const store = await setup();
+  store.docs.set("comike_events/e", { endDate: "2000-01-01", createdBy: "Alice", eventType: "single", dayCount: 1 });
+  store.docs.set("comike_event_circles/ec", { eventId: "e", circleId: "c", createdBy: "Alice" });
+  store.docs.set("comike_products/p", { circleId: "c", createdBy: "Alice", edition: "new" });
+  store.docs.set("comike_products/manual", { circleId: "c", createdBy: "Alice", edition: "existing", editionCompletionEvent: "e" });
+  store.docs.set("comike_purchase_plans/p", { eventId: "e", eventCircleId: "ec", circleId: "c", productId: "p", userName: "Alice", status: "soldout" });
+  assert.equal(await store.finishEvent("e", "Alice", true), 1);
+  assert.equal(store.docs.get("comike_events/e").completedBy.Alice.automatic, true);
+  assert.equal(store.docs.get("comike_purchase_plans/p").status, "soldout");
+  await assert.rejects(store.reopenEvent("e", "Alice", true), /日付が変更/);
+  await store.update("events", "e", { eventType: "single", dayCount: 1, startDate: "2999-01-01", endDate: "2999-01-01" }, "Alice");
+  await assert.rejects(store.finishEvent("e", "Alice", true), /日付が変更/);
+  assert.equal((await store.reopenEvent("e", "Alice", true)).count, 1);
+  assert.equal(store.docs.get("comike_products/p").edition, "new");
+  assert.equal(store.docs.get("comike_products/manual").edition, "existing");
+  assert.equal(store.docs.get("comike_purchase_plans/p").status, "soldout");
+});
+
+test("automatic cancellation recovers a partial completion and preserves other users", async () => {
+  let calls = 0;
+  const store = await setup({ beforeTransaction: () => { if (++calls === 2) throw new Error("offline"); } });
+  store.docs.set("comike_events/e", { endDate: "2000-01-01", completedBy: { Bob: { version: 2, automatic: true } } });
+  store.docs.set("comike_event_circles/ec", { eventId: "e", circleId: "c", createdBy: "Alice" });
+  addPlans(store, 101);
+  await assert.rejects(store.finishEvent("e", "Alice", true), /100件/);
+  store.docs.get("comike_events/e").endDate = "2999-01-01";
+  assert.equal((await store.reopenEvent("e", "Alice", true)).count, 100);
+  assert.equal(store.docs.get("comike_products/p0").edition, "new");
+  assert.equal(store.docs.get("comike_events/e").completedBy.Bob.automatic, true);
+});
+
+test("a book restored after a date correction can be completed by another ended event", async () => {
+  const store = await setup();
+  store.docs.set("comike_events/first", { endDate: "2000-01-01" });
+  store.docs.set("comike_events/second", { endDate: "2000-01-02" });
+  for (const id of ["first", "second"]) {
+    store.docs.set(`comike_event_circles/${id}`, { eventId: id, circleId: "c", createdBy: "Alice" });
+    store.docs.set(`comike_purchase_plans/${id}`, { eventId: id, eventCircleId: id, circleId: "c", productId: "p", userName: "Alice", status: "planned" });
+  }
+  store.docs.set("comike_products/p", { circleId: "c", createdBy: "Alice", edition: "new" });
+  await store.finishEvent("first", "Alice", true);
+  await store.finishEvent("second", "Alice", true);
+  store.docs.get("comike_events/first").endDate = "2999-01-01";
+  await store.reopenEvent("first", "Alice", true);
+  assert.equal(store.docs.get("comike_products/p").edition, "new");
+  await store.finishEvent("second", "Alice", true);
+  assert.equal(store.docs.get("comike_products/p").edition, "existing");
+  assert.equal(store.docs.get("comike_products/p").editionCompletionEvent, "second");
+});
+
+test("editing event dates cannot hide existing participation days", async () => {
+  const store = await setup();
+  store.docs.set("comike_events/e", { eventType: "multi", dayCount: 3, createdBy: "Alice" });
+  await assert.rejects(store.update("events", "e", { eventType: "multi", dayCount: 2 }, "Alice"), /短縮/);
+  await assert.rejects(store.update("events", "e", { eventType: "multi", dayCount: 4 }, "Bob"), /自分/);
+  await store.update("events", "e", { eventType: "multi", dayCount: 4 }, "Alice");
+  assert.equal(store.docs.get("comike_events/e").dayCount, 4);
+});
 
 test("event completion and undo only affect new products planned for that event, not purchase statuses", async () => {
   const store = await setup();
@@ -325,7 +388,7 @@ test("only the creator or ADMIN can update circle and product fields", async () 
   await store.update("products", "p1", { name: "新刊" }, "ADMIN");
   assert.equal(store.docs.get("comike_circles/c1").name, "新名");
   assert.equal(store.docs.get("comike_products/p1").name, "新刊");
-  await assert.rejects(store.update("events", "e1", { name: "更新不可" }, "ADMIN"), /編集できません/);
+  await assert.rejects(store.update("plans", "e1", { name: "更新不可" }, "ADMIN"), /編集できません/);
 });
 
 test("new products created from purchase plans retain their creator", async () => {

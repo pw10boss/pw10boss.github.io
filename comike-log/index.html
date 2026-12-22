@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja" data-app-id="comike" data-app-version="v0.1.23">
+<html lang="ja" data-app-id="comike" data-app-version="v0.1.24">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -10,7 +10,7 @@
 </head>
 <body>
   <header class="shell-header">
-    <div class="brand-area"><a class="home-brand" href="/home/" title="HOMEへ戻る"><span class="brand-mark">本</span><span>コミケ帳</span></a><span class="home-version">v0.1.23（開発中）</span></div>
+    <div class="brand-area"><a class="home-brand" href="/home/" title="HOMEへ戻る"><span class="brand-mark">本</span><span>コミケ帳</span></a><span class="home-version">v0.1.24（開発中）</span></div>
     <div class="header-actions">
       <button type="button" class="report-button" id="openBugReportsBtn" disabled title="ログインすると利用できます">Report</button>
       <button type="button" class="user-pill-btn" id="openAccountBtn" aria-label="アカウント切り替え・登録"><span class="user-avatar-sm">ゲ</span></button>
@@ -60,8 +60,10 @@
       <div class="field"><label for="eventName">イベント名 *</label><input id="eventName" required maxlength="120" placeholder="例: C109" /></div>
       <div class="field"><label for="eventLocation">会場の住所</label><input id="eventLocation" maxlength="300" placeholder="例: 東京都江東区..." /></div>
       <div class="field"><label for="eventType">イベントタイプ *</label><select id="eventType"><option value="single">単日</option><option value="multi">複数日</option></select></div>
-      <div class="field" id="eventDayCountField" hidden><label for="eventDayCount">開催日数 *</label><select id="eventDayCount"><option value="2">2日間</option><option value="3">3日間</option><option value="4">4日間</option><option value="5">5日間</option><option value="6">6日間</option><option value="7">7日間</option><option value="8">8日間</option><option value="9">9日間</option><option value="10">10日間</option></select></div>
-      <div class="modal-foot"><button class="btn-secondary" type="button" data-close="eventModal">閉じる</button><button class="btn-primary" type="submit">登録</button></div>
+      <div class="field"><label for="eventStartDate">開催日（開始日） *</label><input id="eventStartDate" type="date" required /></div>
+      <div class="field" id="eventEndDateField" hidden><label for="eventEndDate">終了日 *</label><input id="eventEndDate" type="date" /></div>
+      <p class="muted" id="eventDateHint" hidden>登録済みの参加日を保護するため、種類の変更と開催日数の短縮はできません。</p>
+      <div class="modal-foot"><button class="btn-secondary" type="button" data-close="eventModal">閉じる</button><button class="btn-primary" id="eventSubmit" type="submit">登録</button></div>
     </form>
   </div></div>
   <div class="modal-backdrop" id="circleModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="circleModalTitle">
@@ -139,6 +141,6 @@
     <div id="budgetDetail"></div>
     <div class="modal-foot"><button class="btn-secondary" type="button" data-close="budgetModal">閉じる</button></div>
   </div></div>
-  <script type="module" src="./app.mjs?v=0.1.23"></script>
+  <script type="module" src="./app.mjs?v=0.1.24"></script>
 </body>
 </html>
