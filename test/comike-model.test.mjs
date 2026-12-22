@@ -1,6 +1,45 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, editionLabel, eventDatePassed, eventDates, formatDayLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, displayLocationPairs, editionLabel, eventDatePassed, eventDates, formatDayLocations, formatLocationPairs, getLocationPairs, locationPairLabel, locationPairsFromLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+
+test("placement pairs are optional, display with a hyphen, and retain legacy entries", () => {
+  const pairs = formatLocationPairs([
+    { location1: "東A", location2: "10b" },
+    { location1: "西1", location2: "" },
+    { location1: "", location2: "20a" },
+    { location1: "", location2: "" }
+  ], "single", 1);
+  assert.deepEqual(pairs, [
+    { day: 0, location1: "東A", location2: "10b" },
+    { day: 0, location1: "西1", location2: "" },
+    { day: 0, location1: "", location2: "20a" },
+    { day: 0, location1: "", location2: "" }
+  ]);
+  assert.equal(locationPairLabel(pairs[0]), "東A-10b");
+  assert.equal(locationPairLabel(pairs[1]), "西1");
+  assert.equal(locationPairLabel(pairs[2]), "20a");
+  assert.deepEqual(displayLocationPairs(pairs), ["東A-10b", "西1", "20a"]);
+  const legacy = locationPairsFromLocations(["1日目 東A-10b", "2日目"]);
+  assert.deepEqual(legacy, [
+    { day: 1, location1: "東A-10b", location2: "" },
+    { day: 2, location1: "", location2: "" }
+  ]);
+  assert.deepEqual(getLocationPairs([pairs[0]], ["東A-10b", "旧配置"]), [
+    pairs[0], { day: 0, location1: "旧配置", location2: "" }
+  ]);
+});
+
+test("multi-day placement pairs require a valid day, but both placement fields stay optional", () => {
+  assert.deepEqual(formatLocationPairs([
+    { day: "2", location1: "西1", location2: "20a" },
+    { day: "1", location1: "", location2: "" }
+  ], "multi", 2), [
+    { day: 2, location1: "西1", location2: "20a" },
+    { day: 1, location1: "", location2: "" }
+  ]);
+  assert.throws(() => formatLocationPairs([{ day: "", location1: "", location2: "" }], "multi", 2), /参加日/);
+  assert.throws(() => formatLocationPairs([{ location1: "A\nB", location2: "" }], "single", 1), /1行/);
+});
 
 test("event circles sort by priority then location, leaving unset priorities and locations last", () => {
   const circles = new Map([

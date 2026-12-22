@@ -15,9 +15,9 @@ button { cursor: pointer; }
 .event-days { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .event-days[hidden] { display: none; }
 .event-days button[aria-pressed="true"] { border-color: #e09f3e; background: #fffbeb; }
-.event-day-row { display: flex; align-items: end; gap: 8px; margin-bottom: 8px; }
-.event-day-row label { display: block; min-width: 0; flex: 1; }
-.event-day-row label:first-child { flex: 0 1 135px; }
+.event-day-row { display: grid; grid-template-columns: minmax(90px, 0.7fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; margin-bottom: 8px; }
+.event-day-row.event-location-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.event-day-row label { display: block; min-width: 0; }
 .event-day-row select, .event-day-row input { width: 100%; }
 .card p { margin: 4px 0; }
 .muted, #syncStatus { color: #6b645e; font-size: 0.82rem; }

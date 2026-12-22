@@ -2,7 +2,7 @@ import {
   collection, doc, onSnapshot, addDoc, updateDoc, runTransaction, serverTimestamp, query, where, getDocsFromServer
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 import { db } from "/home/firebase.mjs?v=0.3.2";
-import { eventDatePassed, parsePriority } from "./model.mjs?v=0.1.30";
+import { displayLocationPairs, eventDatePassed, getLocationPairs, locationPairsFromLocations, parsePriority } from "./model.mjs?v=0.1.32";
 
 const collections = {
   events: "comike_events",
@@ -76,9 +76,11 @@ export async function remove(type, id, userName) {
   });
 }
 
-export async function createEventCircle(eventId, circleId, locations, newCircle, userName, mergeLocations = false, priority = null) {
+export async function createEventCircle(eventId, circleId, locations, newCircle, userName, mergeLocations = false, priority = null, locationPairs = []) {
   if (!userName) throw new Error("登録者が確認できません");
   priority = parsePriority(priority);
+  locationPairs = locationPairs.length ? locationPairs : locationPairsFromLocations(locations);
+  locations = displayLocationPairs(locationPairs);
   let newRef;
   if (newCircle) {
     newRef = doc(reference("circles"));
@@ -94,15 +96,26 @@ export async function createEventCircle(eventId, circleId, locations, newCircle,
     const snapshot = useLegacy ? oldSnapshot : personalSnapshot;
     if (snapshot.exists() && !snapshot.data().deletedAt) {
       if (!mergeLocations) throw new Error("このサークルはイベントに登録済みです");
-      const previous = snapshot.data().locations || [];
-      const combined = [...new Set([...previous, ...locations])];
-      if (combined.length === previous.length) throw new Error("この参加日・配置は登録済みです");
-      transaction.update(eventCircle, { locations: combined, ...(priority === null ? {} : { priority }), updatedAt: serverTimestamp() });
+      const previousPairs = getLocationPairs(snapshot.data().locationPairs, snapshot.data().locations);
+      const combinedPairs = [...previousPairs];
+      const seen = new Set(previousPairs.map((pair) => JSON.stringify(pair)));
+      for (const pair of locationPairs) {
+        const key = JSON.stringify(pair);
+        if (!seen.has(key)) {
+          combinedPairs.push(pair);
+          seen.add(key);
+        }
+      }
+      if (combinedPairs.length === previousPairs.length) throw new Error("この参加日・配置は登録済みです");
+      transaction.update(eventCircle, {
+        locations: displayLocationPairs(combinedPairs), locationPairs: combinedPairs,
+        ...(priority === null ? {} : { priority }), updatedAt: serverTimestamp()
+      });
       return;
     }
     if (newRef) transaction.set(newRef, { ...newCircle, createdBy: userName, createdAt: serverTimestamp() });
     const entry = {
-      eventId, circleId, locations, priority, createdBy: userName, deletedAt: null, updatedAt: serverTimestamp()
+      eventId, circleId, locations, locationPairs, priority, createdBy: userName, deletedAt: null, updatedAt: serverTimestamp()
     };
     if (snapshot.exists()) transaction.update(eventCircle, entry);
     else transaction.set(eventCircle, { ...entry, createdAt: serverTimestamp() });
@@ -248,9 +261,11 @@ export async function setPlanStatus(id, status) {
   await updateDoc(doc(reference("plans"), id), { status, updatedAt: serverTimestamp() });
 }
 
-export async function setEventCircleLocations(id, locations, priority, userName) {
+export async function setEventCircleLocations(id, locations, priority, userName, locationPairs = []) {
   if (!userName) throw new Error("登録者が確認できません");
   priority = parsePriority(priority);
+  locationPairs = locationPairs.length ? locationPairs : locationPairsFromLocations(locations);
+  locations = displayLocationPairs(locationPairs);
   const entry = doc(reference("eventCircles"), id);
   await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(entry);
@@ -258,7 +273,7 @@ export async function setEventCircleLocations(id, locations, priority, userName)
         (snapshot.data().createdBy !== userName && userName !== "ADMIN")) {
       throw new Error("追加したユーザーまたはADMINのみ編集できます");
     }
-    transaction.update(entry, { locations, priority, updatedAt: serverTimestamp() });
+    transaction.update(entry, { locations, locationPairs, priority, updatedAt: serverTimestamp() });
   });
 }
 

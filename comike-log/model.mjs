@@ -89,6 +89,67 @@ export function formatDayLocations(rows, dayCount) {
   }))];
 }
 
+export function formatLocationPairs(rows, eventType, dayCount) {
+  if (!["single", "multi"].includes(eventType) || !Array.isArray(rows) || !rows.length) {
+    throw new Error("配置を確認してください");
+  }
+  const seen = new Set();
+  return rows.map(({ day, location1, location2 }) => {
+    const number = eventType === "multi" ? Number(day) : 0;
+    if (eventType === "multi" && (!Number.isInteger(dayCount) || dayCount < 2 || dayCount > 10 ||
+        !Number.isInteger(number) || number < 1 || number > dayCount)) {
+      throw new Error("開催日数内の参加日を選択してください");
+    }
+    const first = String(location1 ?? "").trim();
+    const second = String(location2 ?? "").trim();
+    if (first.length > 200 || second.length > 200 || /[\r\n]/.test(first) || /[\r\n]/.test(second)) {
+      throw new Error("配置はそれぞれ200文字以内の1行で入力してください");
+    }
+    const item = { day: number, location1: first, location2: second };
+    const key = JSON.stringify(item);
+    if (seen.has(key)) return null;
+    seen.add(key);
+    return item;
+  }).filter(Boolean);
+}
+
+export function locationPairLabel(pair) {
+  const first = String(pair?.location1 ?? "").trim();
+  const second = String(pair?.location2 ?? "").trim();
+  return first && second ? `${first}-${second}` : first || second;
+}
+
+export function locationPairsFromLocations(locations = []) {
+  return (Array.isArray(locations) ? locations : []).flatMap((value) =>
+    String(value ?? "").split(/\r?\n/).map((text) => text.trim()).filter(Boolean).map((text) => {
+      const match = text.match(/^(\d{1,2})日目(?:\s+(.*))?$/);
+      return {
+        day: match ? Number(match[1]) : 0,
+        location1: match ? (match[2] || "").trim() : text,
+        location2: ""
+      };
+    }));
+}
+
+export function getLocationPairs(locationPairs, locations = []) {
+  const saved = Array.isArray(locationPairs) ? locationPairs.filter((pair) =>
+    pair && Number.isInteger(pair.day) && pair.day >= 0 && pair.day <= 10 &&
+    typeof pair.location1 === "string" && typeof pair.location2 === "string").map((pair) => ({
+    day: pair.day, location1: pair.location1.trim(), location2: pair.location2.trim()
+  })) : [];
+  const represented = new Set(displayLocationPairs(saved));
+  const unrepresented = (Array.isArray(locations) ? locations : []).flatMap((value) =>
+    String(value ?? "").split(/\r?\n/).map((text) => text.trim()).filter((text) => text && !represented.has(text)));
+  return [...saved, ...locationPairsFromLocations(unrepresented)];
+}
+
+export function displayLocationPairs(pairs) {
+  return [...new Set(pairs.map((pair) => {
+    const label = locationPairLabel(pair);
+    return pair.day ? `${pair.day}日目${label ? ` ${label}` : ""}` : label;
+  }).filter(Boolean))];
+}
+
 export function locationsForDay(locations, day) {
   return (locations || []).filter((location) => {
     const match = String(location).normalize("NFKC").match(/^\s*(\d{1,2})日目(?:\s|$)/);

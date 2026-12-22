@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
-import { eventDatePassed, parsePriority } from "../comike-log/model.mjs";
+import { displayLocationPairs, eventDatePassed, getLocationPairs, locationPairsFromLocations, parsePriority } from "../comike-log/model.mjs";
 
 async function setup({ beforeTransaction } = {}) {
   const docs = new Map();
@@ -11,10 +11,10 @@ async function setup({ beforeTransaction } = {}) {
   const source = (await readFile(new URL("../comike-log/store.mjs", import.meta.url), "utf8"))
     .replace(/import\s+\{[\s\S]*?\}\s+from\s+"https:[^"]+";\s*/g, "")
     .replace('import { db } from "/home/firebase.mjs?v=0.3.2";', "")
-    .replace('import { eventDatePassed, parsePriority } from "./model.mjs?v=0.1.30";', "")
+    .replace(/import \{ displayLocationPairs, eventDatePassed, getLocationPairs, locationPairsFromLocations, parsePriority \} from "\.\/model\.mjs\?v=[^"]+";\s*/, "")
     .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, setEventCircleLocations, removeEventCircle, removePlan, subscribe, subscribePlans, setPlanStatus, finishEvent, reopenEvent };";
   const context = {
-    eventDatePassed, parsePriority,
+    displayLocationPairs, eventDatePassed, getLocationPairs, locationPairsFromLocations, parsePriority,
     db: {},
     collection: (_db, name) => ({ name }),
     doc: (collectionRef, id) => ({ key: `${collectionRef.name}/${id || `new${++sequence}`}`, id: id || `new${sequence}` }),
@@ -327,6 +327,23 @@ test("event priorities are saved per user and can be edited or cleared", async (
   assert.equal(store.docs.get(alice).priority, null);
   assert.equal(store.docs.get(bob).priority, 1);
   await assert.rejects(store.createEventCircle("e", "x", [], null, "Alice", false, 0), /優先度/);
+});
+
+test("placement pairs are saved, edited, and merged without losing the legacy display values", async () => {
+  const store = await setup();
+  const firstDay = [{ day: 1, location1: "東A", location2: "10b" }];
+  const secondDay = [{ day: 2, location1: "西1", location2: "" }];
+  await store.createEventCircle("e", "c", [], null, "Alice", true, null, firstDay);
+  const id = "comike_event_circles/user__Alice__e__c";
+  assert.deepEqual(Array.from(store.docs.get(id).locationPairs, (pair) => ({ ...pair })), firstDay);
+  assert.deepEqual(Array.from(store.docs.get(id).locations), ["1日目 東A-10b"]);
+  await store.createEventCircle("e", "c", [], null, "Alice", true, null, secondDay);
+  assert.deepEqual(Array.from(store.docs.get(id).locationPairs, (pair) => ({ ...pair })), [...firstDay, ...secondDay]);
+  assert.deepEqual(Array.from(store.docs.get(id).locations), ["1日目 東A-10b", "2日目 西1"]);
+  const edited = [{ day: 1, location1: "東B", location2: "20a" }];
+  await store.setEventCircleLocations("user__Alice__e__c", [], 1, "Alice", edited);
+  assert.deepEqual(Array.from(store.docs.get(id).locationPairs, (pair) => ({ ...pair })), edited);
+  assert.deepEqual(Array.from(store.docs.get(id).locations), ["1日目 東B-20a"]);
 });
 
 test("multi-day additions preserve the existing circle and its ownership", async () => {
