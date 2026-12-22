@@ -51,9 +51,27 @@ async function setup(userName, compress = async () => "data:image/jpeg;base64,ne
       resetMenuImage(data.eventCircles[0].menuImage);
       render();
     };
+    globalThis.setScenario = (events, circles, entries, plans, products = []) => {
+      data.events = events;
+      data.circles = circles;
+      data.eventCircles = entries;
+      data.plans = plans;
+      data.products = products;
+      plansReady = true;
+      storeReady = true;
+      types.forEach((type) => loaded.add(type));
+      activeEvent = "event1";
+      activeDay = 0;
+      activeLocation = "";
+      render();
+    };
+    globalThis.setPlanStatus = (id, status) => {
+      data.plans.find((plan) => plan.id === id).status = status;
+      render();
+    };
   `, context);
   context.show();
-  return { element, handlers, prepareCircle: context.prepareCircle };
+  return { element, handlers, prepareCircle: context.prepareCircle, setScenario: context.setScenario, setPlanStatus: context.setPlanStatus };
 }
 
 test("event title and circle list both open the same event, while edit is owner-only", async () => {
@@ -115,4 +133,70 @@ test("clearing an image while it is being processed does not restore it afterwar
   await upload;
   assert.equal(app.element("eventCircleMenuPreview").hidden, true);
   assert.equal(app.element("eventCircleMenuPreview").src, undefined);
+});
+
+test("day-specific placement filter and completed-circle ordering follow the selected day", async () => {
+  const app = await setup("Alice");
+  app.setScenario(
+    [{ id: "event1", name: "C109", eventType: "multi", dayCount: 2 }],
+    [{ id: "a", name: "Alpha" }, { id: "b", name: "Bravo" }, { id: "c", name: "Charlie" }],
+    [
+      { id: "a", eventId: "event1", circleId: "a", priority: 1, locationPairs: [
+        { day: 1, location1: "東", location2: "1" }, { day: 2, location1: "西", location2: "3" }
+      ] },
+      { id: "b", eventId: "event1", circleId: "b", priority: 2, locationPairs: [
+        { day: 1, location1: "東", location2: "2" }, { day: 2, location1: "南", location2: "4" }
+      ] },
+      { id: "c", eventId: "event1", circleId: "c", priority: 3, locations: ["1日目 旧配置-5"] }
+    ],
+    [
+      { eventId: "event1", eventCircleId: "a", status: "bought" },
+      { eventId: "event1", eventCircleId: "a", status: "soldout" },
+      { id: "plan-b", eventId: "event1", eventCircleId: "b", status: "planned" }
+    ]
+  );
+  assert.equal(app.element("eventLocationFilter").hidden, true);
+  const clickDay = (day) => app.handlers.click({ target: { closest: () => ({ id: "", dataset: { eventDay: String(day) } }) } });
+  await clickDay(1);
+  const list = () => app.element("eventCirclesList").innerHTML;
+  assert.ok(list().indexOf("Bravo") < list().indexOf("Charlie"));
+  assert.ok(list().indexOf("Charlie") < list().indexOf("Alpha"));
+  assert.match(list(), /circle-complete/);
+  assert.match(app.element("eventLocationFilter").innerHTML, /旧配置-5/);
+  app.element("eventLocationFilter").handlers.change({ target: { value: "東" } });
+  assert.match(list(), /Alpha/);
+  assert.match(list(), /Bravo/);
+  assert.doesNotMatch(list(), /Charlie/);
+  app.setPlanStatus("plan-b", "soldout");
+  assert.ok(list().indexOf("Alpha") < list().indexOf("Bravo"));
+  app.setPlanStatus("plan-b", "planned");
+  assert.ok(list().indexOf("Bravo") < list().indexOf("Alpha"));
+  await clickDay(2);
+  assert.equal(app.element("eventLocationFilter").value, "");
+  assert.doesNotMatch(app.element("eventLocationFilter").innerHTML, /旧配置-5|value="東"/);
+  assert.match(app.element("eventLocationFilter").innerHTML, /value="西"|value="南"/);
+  app.element("eventLocationFilter").handlers.change({ target: { value: "南" } });
+  assert.match(list(), /Bravo/);
+  assert.doesNotMatch(list(), /Alpha/);
+});
+
+test("single-day placement filters work without hiding the event budget", async () => {
+  const app = await setup("Alice");
+  app.setScenario(
+    [{ id: "event1", name: "Event", eventType: "single" }],
+    [{ id: "a", name: "Alpha" }, { id: "b", name: "Bravo" }],
+    [
+      { id: "a", eventId: "event1", circleId: "a", locationPairs: [{ day: 0, location1: "東", location2: "1" }] },
+      { id: "b", eventId: "event1", circleId: "b", locationPairs: [{ day: 0, location1: "西", location2: "2" }] }
+    ],
+    [{ eventId: "event1", eventCircleId: "a", productId: "p", status: "planned", price: 500 }],
+    [{ id: "p", circleId: "a", price: 500 }]
+  );
+  assert.equal(app.element("eventLocationFilter").hidden, false);
+  assert.match(app.element("eventLocationFilter").innerHTML, /value="東"/);
+  assert.equal(app.element("totalAmount").textContent, "¥500");
+  app.element("eventLocationFilter").handlers.change({ target: { value: "西" } });
+  assert.doesNotMatch(app.element("eventCirclesList").innerHTML, /Alpha/);
+  assert.match(app.element("eventCirclesList").innerHTML, /Bravo/);
+  assert.equal(app.element("totalAmount").textContent, "¥500");
 });

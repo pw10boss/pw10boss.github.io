@@ -12,9 +12,12 @@ button { cursor: pointer; }
 .event-list-address { font-size: 0.78rem; }
 .event-card { position: relative; padding-right: 48px; }
 .event-card.event-ended { background: #e8e8e8; border-color: #d3d3d3; }
-.event-days { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.event-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.event-days { display: flex; flex-wrap: wrap; gap: 8px; }
 .event-days[hidden] { display: none; }
 .event-days button[aria-pressed="true"] { border-color: #e09f3e; background: #fffbeb; }
+.event-location-filter { margin-left: auto; max-width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid #e5dfd7; border-radius: 10px; background: #faf8f5; color: #1c1917; }
+.event-location-filter[hidden] { display: none; }
 .event-day-row { display: grid; grid-template-columns: minmax(90px, 0.7fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; margin-bottom: 8px; }
 .event-day-row.event-location-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .event-day-row label { display: block; min-width: 0; }
