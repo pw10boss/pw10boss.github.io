@@ -16,11 +16,16 @@ let editingProductRecord = "";
 let selectedEventCircle = "";
 let unsubscribePlans;
 let plansUser = "";
+let plansGeneration = 0;
 let plansReady = false;
 let storeReady = false;
+let personalUser = "";
+let personalGeneration = 0;
+const personalSubscriptions = [];
 const loaded = new Set();
 const failures = new Map();
 const types = ["events", "circles", "products", "eventCircles"];
+const personalTypes = ["circles", "products", "eventCircles"];
 const avatarStates = {
   circle: { data: "", processing: false, failed: false, requestId: 0 },
   eventCircle: { data: "", processing: false, failed: false, requestId: 0 }
@@ -147,7 +152,8 @@ function render() {
     </article>`).join("")
     : '<p class="muted">イベントはまだ登録されていません。</p>';
   const activeCircles = data.circles.filter((circle) => !circle.deletedAt);
-  const activeProducts = data.products.filter((product) => !product.deletedAt).sort(compareNewFirst);
+  const activeProducts = data.products.filter((product) =>
+    !product.deletedAt && data.circles.some((circle) => circle.id === product.circleId)).sort(compareNewFirst);
   $("circlesList").innerHTML = activeCircles.length ? activeCircles.map((circle) => `
     <article class="card"><div class="circle-card-head">${circleAvatarHtml(circle, "circle-avatar-image")}<div class="circle-card-details"><h2>${esc(circle.name)}</h2><p class="muted">${authorHtml(circle)}</p></div></div>
       ${canManage(circle) ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-circle="${esc(circle.id)}">編集</button>
@@ -179,9 +185,11 @@ function render() {
   $("selectedEventDay").hidden = !multiDay || !activeDay;
   $("selectedEventDay").textContent = activeDay ? `${activeDay}日目のサークル` : "";
   $("eventCirclesList").hidden = multiDay && !activeDay;
-  const eventCircles = data.eventCircles.filter((item) => item.eventId === activeEvent && !item.deletedAt);
+  const eventCircles = data.eventCircles.filter((item) => item.eventId === activeEvent && !item.deletedAt &&
+    data.circles.some((circle) => circle.id === item.circleId));
   const activeEventCircleIds = new Set(eventCircles.map((item) => item.id));
-  const plans = ownPlans().filter((item) => item.eventId === activeEvent && activeEventCircleIds.has(item.eventCircleId));
+  const plans = ownPlans().filter((item) => item.eventId === activeEvent &&
+    activeEventCircleIds.has(item.eventCircleId) && productById(item.productId));
   const budget = calculateBudget(plans);
   $("remainingAmount").textContent = yen(budget.remaining);
   $("totalAmount").textContent = yen(budget.total);
@@ -695,27 +703,62 @@ function connectPlans() {
   if (next === plansUser) return;
   unsubscribePlans?.();
   plansUser = next;
+  const generation = ++plansGeneration;
   data.plans = [];
   plansReady = false;
   clearError("plans");
   if (!next) return;
   unsubscribePlans = store.subscribePlans(next, (plans) => {
-    if (plansUser !== next) return;
+    if (generation !== plansGeneration) return;
     data.plans = plans;
     plansReady = true;
     clearError("plans");
     render();
   }, (error) => {
-    if (plansUser !== next) return;
+    if (generation !== plansGeneration) return;
     plansReady = false;
     showError("plans", "購入予定を取得できませんでした。", error);
     render();
   });
 }
 
+function connectPersonalData() {
+  const next = isSignedIn() && store ? session.userName : "";
+  if (next === personalUser) return;
+  personalUser = next;
+  const generation = ++personalGeneration;
+  personalSubscriptions.splice(0).forEach((unsubscribe) => unsubscribe());
+  for (const type of personalTypes) {
+    data[type] = [];
+    loaded.delete(type);
+    clearError(type);
+  }
+  for (const id of ["circleModal", "productModal", "eventCircleModal", "planModal", "budgetModal"]) modal(id, false);
+  if (!next) {
+    personalTypes.forEach((type) => loaded.add(type));
+    return;
+  }
+  for (const type of personalTypes) {
+    personalSubscriptions.push(store.subscribe(type, next, (items) => {
+      if (generation !== personalGeneration) return;
+      data[type] = items;
+      loaded.add(type);
+      clearError(type);
+      render();
+    }, (error) => {
+      if (generation !== personalGeneration) return;
+      data[type] = [];
+      loaded.delete(type);
+      showError(type, "データを取得できませんでした。再読み込みしてください。", error);
+      render();
+    }));
+  }
+}
+
 window.addEventListener("account-session-changed", (event) => {
   session = event.detail;
   connectPlans();
+  connectPersonalData();
   render();
 });
 
@@ -734,21 +777,21 @@ async function initialize() {
     showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
   }
   try {
-    store = await import("./store.mjs?v=0.1.8");
+    store = await import("./store.mjs?v=0.1.9");
     storeReady = true;
     connectPlans();
-    for (const type of types) {
-      store.subscribe(type, (items) => {
-        data[type] = items;
-        loaded.add(type);
-        clearError(type);
-        render();
-      }, (error) => {
-        loaded.delete(type);
-        showError(type, "データを取得できませんでした。再読み込みしてください。", error);
-        render();
-      });
-    }
+    connectPersonalData();
+    if (!isSignedIn()) personalTypes.forEach((type) => loaded.add(type));
+    store.subscribe("events", "", (items) => {
+      data.events = items;
+      loaded.add("events");
+      clearError("events");
+      render();
+    }, (error) => {
+      loaded.delete("events");
+      showError("events", "データを取得できませんでした。再読み込みしてください。", error);
+      render();
+    });
   } catch (error) {
     showError("store", "データ機能を読み込めませんでした。再読み込みしてください。", error);
   }

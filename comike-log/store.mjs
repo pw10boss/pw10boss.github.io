@@ -12,8 +12,11 @@ const collections = {
 };
 const reference = (type) => collection(db, collections[type]);
 
-export function subscribe(type, onUpdate, onError) {
-  return onSnapshot(reference(type), (snapshot) => {
+export function subscribe(type, userName, onUpdate, onError) {
+  if (!["events", "circles", "products", "eventCircles"].includes(type)) throw new Error("データの種類を確認してください");
+  if (type !== "events" && !userName) throw new Error("登録者が確認できません");
+  const source = type === "events" ? reference(type) : query(reference(type), where("createdBy", "==", userName));
+  return onSnapshot(source, (snapshot) => {
     onUpdate(snapshot.docs.map((item) => ({ ...item.data(), id: item.id })));
   }, onError);
 }
@@ -67,10 +70,14 @@ export async function createEventCircle(eventId, circleId, locations, newCircle,
     newRef = doc(reference("circles"));
     circleId = newRef.id;
   }
-  const id = [eventId, circleId].map(encodeURIComponent).join("__");
-  const eventCircle = doc(reference("eventCircles"), id);
+  const legacy = doc(reference("eventCircles"), [eventId, circleId].map(encodeURIComponent).join("__"));
+  const personal = doc(reference("eventCircles"), ["user", userName, eventId, circleId].map(encodeURIComponent).join("__"));
   await runTransaction(db, async (transaction) => {
-    const snapshot = await transaction.get(eventCircle);
+    const oldSnapshot = await transaction.get(legacy);
+    const personalSnapshot = await transaction.get(personal);
+    const useLegacy = oldSnapshot.exists() && oldSnapshot.data().createdBy === userName;
+    const eventCircle = useLegacy ? legacy : personal;
+    const snapshot = useLegacy ? oldSnapshot : personalSnapshot;
     if (snapshot.exists() && !snapshot.data().deletedAt) {
       if (!mergeLocations) throw new Error("このサークルはイベントに登録済みです");
       const previous = snapshot.data().locations || [];

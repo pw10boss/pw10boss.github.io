@@ -10,7 +10,7 @@ async function setup() {
   const source = (await readFile(new URL("../comike-log/store.mjs", import.meta.url), "utf8"))
     .replace(/import\s+\{[\s\S]*?\}\s+from\s+"https:[^"]+";\s*/g, "")
     .replace('import { db } from "/home/firebase.mjs?v=0.3.2";', "")
-    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, removeEventCircle, removePlan, subscribePlans, setPlanStatus };";
+    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, createEventCircle, removeEventCircle, removePlan, subscribe, subscribePlans, setPlanStatus };";
   const context = {
     db: {},
     collection: (_db, name) => ({ name }),
@@ -39,6 +39,18 @@ async function setup() {
   vm.runInNewContext(source, context);
   return { ...context.exports, docs, subscriptions };
 }
+
+test("events are shared while personal collections subscribe only to their creator", async () => {
+  const store = await setup();
+  store.subscribe("events", "", () => {}, () => {});
+  assert.equal(store.subscriptions[0].ref.name, "comike_events");
+  for (const [index, type] of ["circles", "products", "eventCircles"].entries()) {
+    store.subscribe(type, "Alice", () => {}, () => {});
+    assert.equal(store.subscriptions[index + 1].ref.condition[0], "createdBy");
+    assert.equal(store.subscriptions[index + 1].ref.condition[2], "Alice");
+    assert.throws(() => store.subscribe(type, "", () => {}, () => {}), /登録者/);
+  }
+});
 
 test("purchase plans subscribe to the selected user, not other users", async () => {
   const store = await setup();
@@ -69,24 +81,28 @@ test("new circles and event participation are saved together without duplicates"
   await store.createEventCircle("e", "", ["1日目 東A-10b", "2日目 西1"], { name: "サークル" }, "Alice");
   assert.equal(store.docs.get("comike_circles/new1").name, "サークル");
   assert.equal(store.docs.get("comike_circles/new1").createdBy, "Alice");
-  assert.equal(store.docs.get("comike_event_circles/e__new1").locations.length, 2);
-  assert.equal(store.docs.get("comike_event_circles/e__new1").createdBy, "Alice");
+  assert.equal(store.docs.get("comike_event_circles/user__Alice__e__new1").locations.length, 2);
+  assert.equal(store.docs.get("comike_event_circles/user__Alice__e__new1").createdBy, "Alice");
   await assert.rejects(store.createEventCircle("e", "new1", [], null, "Alice"), /登録済み/);
-  assert.equal(store.docs.get("comike_event_circles/e__new1").locations.length, 2);
+  assert.equal(store.docs.get("comike_event_circles/user__Alice__e__new1").locations.length, 2);
 });
 
 test("only the event-circle creator or ADMIN can remove it, and removed entries can be re-added", async () => {
   const store = await setup();
   await store.createEventCircle("e", "c1", ["1日目"], null, "Alice");
-  const eventCircle = store.docs.get("comike_event_circles/e__c1");
+  const eventCircle = store.docs.get("comike_event_circles/user__Alice__e__c1");
   assert.equal(eventCircle.createdBy, "Alice");
-  await assert.rejects(store.removeEventCircle("e__c1", "Bob"), /追加したユーザーまたはADMIN/);
-  await store.removeEventCircle("e__c1", "Alice");
-  assert.ok(store.docs.get("comike_event_circles/e__c1").deletedAt);
+  await assert.rejects(store.removeEventCircle("user__Alice__e__c1", "Bob"), /追加したユーザーまたはADMIN/);
+  await store.removeEventCircle("user__Alice__e__c1", "Alice");
+  assert.ok(store.docs.get("comike_event_circles/user__Alice__e__c1").deletedAt);
   await store.createEventCircle("e", "c1", ["2日目"], null, "Bob");
-  assert.equal(store.docs.get("comike_event_circles/e__c1").createdBy, "Bob");
-  assert.equal(store.docs.get("comike_event_circles/e__c1").deletedAt, null);
-  assert.deepEqual(store.docs.get("comike_event_circles/e__c1").locations, ["2日目"]);
+  assert.equal(store.docs.get("comike_event_circles/user__Bob__e__c1").createdBy, "Bob");
+  assert.ok(store.docs.get("comike_event_circles/user__Alice__e__c1").deletedAt);
+  assert.deepEqual(store.docs.get("comike_event_circles/user__Bob__e__c1").locations, ["2日目"]);
+  await store.createEventCircle("e", "c1", ["3日目"], null, "Alice");
+  assert.equal(store.docs.get("comike_event_circles/user__Alice__e__c1").deletedAt, null);
+  assert.deepEqual(store.docs.get("comike_event_circles/user__Alice__e__c1").locations, ["3日目"]);
+  assert.deepEqual(store.docs.get("comike_event_circles/user__Bob__e__c1").locations, ["2日目"]);
   store.docs.set("comike_event_circles/legacy", { eventId: "e", circleId: "old" });
   await assert.rejects(store.removeEventCircle("legacy", "Alice"), /追加したユーザーまたはADMIN/);
   await store.removeEventCircle("legacy", "ADMIN");
@@ -96,14 +112,28 @@ test("only the event-circle creator or ADMIN can remove it, and removed entries 
 test("multi-day additions preserve the existing circle and its ownership", async () => {
   const store = await setup();
   await store.createEventCircle("e", "c", ["1日目 東A-10b"], null, "Alice", true);
-  await store.createPlan({ eventId: "e", eventCircleId: "e__c", circleId: "c", productId: "p", userName: "Alice", price: 600 });
-  await store.setPlanStatus("Alice__e__e__c__p", "bought");
-  await store.createEventCircle("e", "c", ["2日目 西B-20a"], null, "Bob", true);
-  const entry = store.docs.get("comike_event_circles/e__c");
+  await store.createPlan({ eventId: "e", eventCircleId: "user__Alice__e__c", circleId: "c", productId: "p", userName: "Alice", price: 600 });
+  const planId = ["Alice", "e", "user__Alice__e__c", "p"].map(encodeURIComponent).join("__");
+  await store.setPlanStatus(planId, "bought");
+  await store.createEventCircle("e", "c", ["2日目 西B-20a"], null, "Alice", true);
+  const entry = store.docs.get("comike_event_circles/user__Alice__e__c");
   assert.deepEqual(Array.from(entry.locations), ["1日目 東A-10b", "2日目 西B-20a"]);
   assert.equal(entry.createdBy, "Alice");
-  assert.equal(store.docs.get("comike_purchase_plans/Alice__e__e__c__p").status, "bought");
-  await assert.rejects(store.createEventCircle("e", "c", ["2日目 西B-20a"], null, "Bob", true), /登録済み/);
+  assert.equal(store.docs.get(`comike_purchase_plans/${planId}`).status, "bought");
+  await assert.rejects(store.createEventCircle("e", "c", ["2日目 西B-20a"], null, "Alice", true), /登録済み/);
+  await store.createEventCircle("e", "c", ["3日目"], null, "Bob", true);
+  assert.deepEqual(Array.from(entry.locations), ["1日目 東A-10b", "2日目 西B-20a"]);
+  assert.equal(store.docs.get("comike_event_circles/user__Bob__e__c").createdBy, "Bob");
+});
+
+test("legacy event entries are reused only by their creator", async () => {
+  const store = await setup();
+  store.docs.set("comike_event_circles/e__c", { createdBy: "Alice", locations: ["1日目"] });
+  await store.createEventCircle("e", "c", ["2日目"], null, "Bob", true);
+  assert.deepEqual(store.docs.get("comike_event_circles/e__c").locations, ["1日目"]);
+  await store.createEventCircle("e", "c", ["2日目"], null, "Alice", true);
+  assert.deepEqual(Array.from(store.docs.get("comike_event_circles/e__c").locations), ["1日目", "2日目"]);
+  assert.equal(store.docs.get("comike_event_circles/user__Bob__e__c").createdBy, "Bob");
 });
 
 test("event removal is limited to the creator or ADMIN and keeps related records", async () => {
@@ -116,7 +146,7 @@ test("event removal is limited to the creator or ADMIN and keeps related records
   await assert.rejects(store.remove("events", "new1", "Bob"), /自分が登録した/);
   await store.remove("events", "new1", "Alice");
   assert.ok(store.docs.get("comike_events/new1").deletedAt);
-  assert.ok(store.docs.has("comike_event_circles/new1__c"));
+  assert.ok(store.docs.has("comike_event_circles/user__Alice__new1__c"));
   assert.ok(store.docs.has("comike_purchase_plans/Alice__new1__new1__c__p"));
   await assert.rejects(store.remove("events", "new1", "Alice"), /削除できます/);
   store.docs.set("comike_events/legacy", { name: "登録者不明" });
