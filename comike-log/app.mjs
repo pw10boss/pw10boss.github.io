@@ -124,7 +124,7 @@ function historyText(productId) {
 function setDisabled() {
   const disabled = !isSignedIn() || !storeReady || loaded.size !== types.length;
   document.querySelectorAll(".requires-login").forEach((button) => { button.disabled = disabled; });
-  $("finishEvent").disabled = disabled || finishingEvent;
+  document.querySelectorAll("[data-finish-event]").forEach((button) => { button.disabled = disabled || finishingEvent; });
   $("syncStatus").textContent = failures.size ? "同期エラー" : loaded.size < types.length
     ? "データを読み込み中です..." : isSignedIn() && !plansReady ? "購入予定を読み込み中です..." : "Firestore同期済み";
 }
@@ -151,6 +151,7 @@ function render() {
     <article class="card event-card">
       ${canManage(event) ? `<button type="button" class="event-circle-remove requires-login" data-remove-event="${esc(event.id)}" aria-label="${esc(event.name)}を削除" title="イベントを削除">${removeIcon}</button>` : ""}
       <h2><button type="button" class="event-title" data-event="${esc(event.id)}">${esc(event.name)}</button></h2><p class="event-list-address">${addressLink(event.address)}</p>
+      <div class="card-actions"><button type="button" class="btn-secondary requires-login" data-finish-event="${esc(event.id)}" disabled>${isSignedIn() && event.completedBy?.[session.userName] ? "終了処理を再実行" : "イベント終了"}</button>${isSignedIn() && event.completedBy?.[session.userName] ? '<span class="muted">終了処理済み</span>' : ""}</div>
     </article>`).join("")
     : '<p class="muted">イベントはまだ登録されていません。</p>';
   const activeCircles = data.circles.filter((circle) => !circle.deletedAt);
@@ -169,6 +170,7 @@ function render() {
     ${(isAdmin() || product.createdBy === session.userName) ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-product="${esc(product.id)}">削除</button>` : ""}</div>` : ""}
     </article>`).join("")
     : '<p class="muted">商品はまだ登録されていません。</p>';
+  setDisabled();
   if (!activeEvent) return;
   const event = data.events.find((item) => item.id === activeEvent);
   if (!event) {
@@ -178,9 +180,6 @@ function render() {
   }
   $("eventTitle").textContent = event.name;
   $("eventAddress").innerHTML = addressLink(event.address);
-  const completed = isSignedIn() && Boolean(event.completedBy?.[session.userName]);
-  $("eventCompletionStatus").hidden = !completed;
-  $("finishEvent").textContent = completed ? "終了処理を再実行" : "イベント終了";
   const multiDay = event.eventType === "multi";
   $("eventDays").hidden = !multiDay;
   $("eventDays").innerHTML = multiDay
@@ -519,9 +518,9 @@ document.addEventListener("click", async (event) => {
   if (button.id === "backEvents") { activeEvent = ""; activeDay = 0; render(); return; }
   if (button.dataset.event) { activeEvent = button.dataset.event; activeDay = 0; activeTab = "events"; render(); return; }
   if (button.dataset.eventDay) { activeDay = Number(button.dataset.eventDay); render(); return; }
-  if (button.id === "finishEvent") {
+  if (button.dataset.finishEvent) {
     if (!requireLogin() || finishingEvent) return;
-    const currentEvent = data.events.find((item) => item.id === activeEvent && !item.deletedAt);
+    const currentEvent = data.events.find((item) => item.id === button.dataset.finishEvent && !item.deletedAt);
     if (!currentEvent) { notify("イベントが見つかりません"); return; }
     if (!confirm(`「${currentEvent.name}」の終了処理を行いますか？\nあなたがイベントに追加したサークルの新刊をすべて既刊に変更します。購入状態は変更されません。`)) return;
     const userName = session.userName;
