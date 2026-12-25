@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { displayLocationPairs, eventDatePassed, firstParticipationDay, getLocationPairs, locationPairsFromLocations, parsePriority } from "../comike-log/model.mjs";
+import { encodeData, planRevision } from "../comike-log/offline.mjs";
 
-async function setup({ beforeTransaction } = {}) {
+async function setup({ beforeTransaction, pendingCollections = [], failServerRead } = {}) {
   const docs = new Map();
   const subscriptions = [];
   let sequence = 0;
@@ -12,23 +13,27 @@ async function setup({ beforeTransaction } = {}) {
     .replace(/import\s+\{[\s\S]*?\}\s+from\s+"https:[^"]+";\s*/g, "")
     .replace('import { db } from "/home/firebase.mjs?v=0.3.2";', "")
     .replace(/import \{ displayLocationPairs, eventDatePassed, firstParticipationDay, getLocationPairs, locationPairsFromLocations, parsePriority \} from "\.\/model\.mjs\?v=[^"]+";\s*/, "")
-    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, migratePlanDays, createEventCircle, setEventCircleLocations, removeEventCircle, removePlan, subscribe, subscribePlans, setPlanStatus, finishEvent, reopenEvent };";
+    .replace(/import \{ encodeData, planRevision \} from "\.\/offline\.mjs\?v=[^"]+";\s*/, "")
+    .replace(/^export /gm, "") + "\nglobalThis.exports = { create, update, remove, createPlan, migratePlanDays, createEventCircle, setEventCircleLocations, removeEventCircle, removePlan, subscribe, subscribePlans, setPlanStatus, finishEvent, reopenEvent, downloadOfflineData, syncOfflinePlan, readOfflinePlan };";
   const context = {
-    displayLocationPairs, eventDatePassed, firstParticipationDay, getLocationPairs, locationPairsFromLocations, parsePriority,
+    displayLocationPairs, eventDatePassed, firstParticipationDay, getLocationPairs, locationPairsFromLocations, parsePriority, encodeData, planRevision,
     db: {},
     collection: (_db, name) => ({ name }),
     doc: (collectionRef, id) => ({ key: `${collectionRef.name}/${id || `new${++sequence}`}`, id: id || `new${sequence}` }),
     where: (...args) => args,
     query: (collectionRef, condition) => ({ collectionRef, condition }),
     getDocFromServer: async (ref) => {
+      if (failServerRead?.(ref)) throw new Error("server unavailable");
       const value = structuredClone(docs.get(ref.key));
-      return { exists: () => value !== undefined, data: () => value };
+      return { id: ref.id || ref.key.split("/").at(-1), exists: () => value !== undefined, data: () => value };
     },
     onSnapshot: (ref, success, failure) => { subscriptions.push({ ref, success, failure }); return () => {}; },
-    getDocsFromServer: async ({ collectionRef, condition }) => ({
+    getDocsFromServer: async (source) => ({
+      metadata: { hasPendingWrites: pendingCollections.includes((source.collectionRef || source).name) },
       docs: [...docs.entries()].filter(([key, value]) =>
-        key.startsWith(`${collectionRef.name}/`) && value[condition[0]] === condition[2])
-        .map(([key, value]) => ({ id: key.slice(collectionRef.name.length + 1), ref: { key }, data: () => value }))
+        key.startsWith(`${(source.collectionRef || source).name}/`) &&
+        (!source.condition || value[source.condition[0]] === source.condition[2]))
+        .map(([key, value]) => ({ id: key.slice((source.collectionRef || source).name.length + 1), ref: { key }, data: () => value }))
     }),
     serverTimestamp: () => "time",
     addDoc: async (collectionRef, values) => {
@@ -58,6 +63,59 @@ async function setup({ beforeTransaction } = {}) {
   vm.runInNewContext(source, context);
   return { ...context.exports, docs, subscriptions };
 }
+
+test("offline downloads include shared events and only the selected user's records", async () => {
+  const store = await setup();
+  store.docs.set("comike_events/e", { name: "Event" });
+  store.docs.set("comike_circles/a", { createdBy: "Alice", name: "A" });
+  store.docs.set("comike_circles/b", { createdBy: "Bob", name: "B" });
+  store.docs.set("comike_purchase_plans/p", { userName: "Alice", status: "planned" });
+  store.docs.set("comike_purchase_plans/q", { userName: "Bob", status: "planned" });
+  const result = await store.downloadOfflineData("Alice");
+  assert.deepEqual(Array.from(result.events, (item) => item.id), ["e"]);
+  assert.deepEqual(Array.from(result.circles, (item) => item.id), ["a"]);
+  assert.deepEqual(Array.from(result.plans, (item) => item.id), ["p"]);
+  const pending = await setup({ pendingCollections: ["comike_purchase_plans"] });
+  await assert.rejects(pending.downloadOfflineData("Alice"), /未完了/);
+});
+
+test("offline sync detects conflicts, respects the owner's choice, and retries idempotently", async () => {
+  const store = await setup();
+  const key = "comike_purchase_plans/p";
+  store.docs.set(key, { userName: "Alice", status: "planned", updatedAt: null });
+  const change = { id: "p", baseline: planRevision(store.docs.get(key)), status: "bought", operationId: "op1" };
+  store.docs.get(key).price = 900;
+  assert.equal((await store.syncOfflinePlan("Alice", change)).conflict, true);
+  delete store.docs.get(key).price;
+  store.docs.get(key).status = "soldout";
+  const conflict = await store.syncOfflinePlan("Alice", change);
+  assert.equal(conflict.conflict, true);
+  assert.equal(conflict.revision.status, "soldout");
+  assert.equal(store.docs.get(key).status, "soldout");
+  store.docs.get(key).status = "planned";
+  assert.equal((await store.syncOfflinePlan("Alice", change, conflict.revision)).conflict, true);
+  assert.equal(store.docs.get(key).status, "planned");
+  store.docs.get(key).status = "soldout";
+  const success = await store.syncOfflinePlan("Alice", change, conflict.revision);
+  assert.equal(success.applied, true);
+  assert.equal(store.docs.get(key).status, "bought");
+  assert.equal((await store.syncOfflinePlan("Alice", change)).applied, true);
+  await store.setPlanStatus("p", "planned");
+  assert.equal((await store.syncOfflinePlan("Alice", change)).conflict, true);
+  assert.equal((await store.syncOfflinePlan("Bob", change)).missing, true);
+  assert.equal((await store.syncOfflinePlan("Alice", { ...change, id: "missing" })).missing, true);
+});
+
+test("offline sync retries a committed change after losing the server response", async () => {
+  let fail = true;
+  const store = await setup({ failServerRead: () => { if (!fail) return false; fail = false; return true; } });
+  const key = "comike_purchase_plans/p";
+  store.docs.set(key, { userName: "Alice", status: "planned", updatedAt: null });
+  const change = { id: "p", baseline: planRevision(store.docs.get(key)), status: "bought", operationId: "op2" };
+  await assert.rejects(store.syncOfflinePlan("Alice", change), /server unavailable/);
+  assert.equal(store.docs.get(key).status, "bought");
+  assert.equal((await store.syncOfflinePlan("Alice", change)).applied, true);
+});
 
 test("automatic completion preserves purchase status and only reverses its own changes after date edits", async () => {
   const store = await setup();

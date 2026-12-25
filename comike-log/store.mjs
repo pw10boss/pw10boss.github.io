@@ -3,6 +3,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 import { db } from "/home/firebase.mjs?v=0.3.2";
 import { displayLocationPairs, eventDatePassed, firstParticipationDay, getLocationPairs, locationPairsFromLocations, parsePriority } from "./model.mjs?v=0.1.34";
+import { encodeData, planRevision } from "./offline.mjs?v=0.1.47";
 
 const collections = {
   events: "comike_events",
@@ -27,6 +28,50 @@ export function subscribePlans(userName, onUpdate, onError) {
   return onSnapshot(query(reference("plans"), where("userName", "==", userName)), (snapshot) => {
     onUpdate(snapshot.docs.map((item) => ({ ...item.data(), id: item.id })));
   }, onError);
+}
+
+export async function downloadOfflineData(userName) {
+  if (!userName || userName === "ゲスト") throw new Error("ログインしてください");
+  const types = ["events", "circles", "products", "eventCircles", "plans", "memos"];
+  const results = await Promise.all(types.map(async (type) => {
+    const source = type === "events" ? reference(type) : query(reference(type),
+      where(type === "plans" ? "userName" : "createdBy", "==", userName));
+    const snapshot = await getDocsFromServer(source);
+    if (snapshot.metadata?.hasPendingWrites) throw new Error("未完了のFirestoreへの書き込みがあります。完了後に保存してください");
+    return [type, snapshot.docs.map((item) => ({ ...item.data(), id: item.id }))];
+  }));
+  return Object.fromEntries(results);
+}
+
+export async function syncOfflinePlan(userName, change, acceptedRevision = null) {
+  if (!userName || !change?.id || !change.operationId || !["planned", "bought", "soldout"].includes(change.status)) {
+    throw new Error("同期する購入状態を確認してください");
+  }
+  const ref = doc(reference("plans"), change.id);
+  const result = await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists() || snapshot.data().userName !== userName) return { conflict: true, missing: true };
+    const plan = snapshot.data();
+    if (plan.offlineOperationId === change.operationId && plan.status === change.status) return { applied: true };
+    const revision = planRevision(encodeData(plan));
+    if (JSON.stringify(revision) !== JSON.stringify(acceptedRevision || change.baseline)) {
+      return { conflict: true, revision };
+    }
+    transaction.update(ref, { status: change.status, updatedAt: serverTimestamp(), offlineOperationId: change.operationId });
+    return { applied: true };
+  });
+  if (result.applied) {
+    const snapshot = await getDocFromServer(ref);
+    if (!snapshot.exists() || snapshot.data().userName !== userName) return { conflict: true, missing: true };
+    return { applied: true, plan: { ...snapshot.data(), id: snapshot.id } };
+  }
+  return result;
+}
+
+export async function readOfflinePlan(userName, id) {
+  const snapshot = await getDocFromServer(doc(reference("plans"), id));
+  if (!snapshot.exists() || snapshot.data().userName !== userName) return null;
+  return { ...snapshot.data(), id: snapshot.id };
 }
 
 export async function create(type, data, userName) {
@@ -297,7 +342,7 @@ export async function createPlan({ eventId, eventCircleId, circleId, productId, 
 }
 
 export async function setPlanStatus(id, status) {
-  await updateDoc(doc(reference("plans"), id), { status, updatedAt: serverTimestamp() });
+  await updateDoc(doc(reference("plans"), id), { status, updatedAt: serverTimestamp(), offlineOperationId: null });
 }
 
 export async function setEventCircleLocations(id, locations, priority, userName, locationPairs = [], menuImage) {

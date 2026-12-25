@@ -4,9 +4,11 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import * as model from "../comike-log/model.mjs";
 
-async function setup(userName, compress = async () => "data:image/jpeg;base64,new", now = new Date()) {
+async function setup(userName, compress = async () => "data:image/jpeg;base64,new", now = new Date(), offlineOptions = {}) {
   const elements = new Map();
   const handlers = {};
+  const storage = new Map([["ramen_log_active_user_v2", userName], ["comike_offline_user_v1", userName]]);
+  let reloads = 0;
   const element = (id) => {
     if (!elements.has(id)) {
       const classes = new Set();
@@ -26,9 +28,18 @@ async function setup(userName, compress = async () => "data:image/jpeg;base64,ne
   };
   const source = (await readFile(new URL("../comike-log/app.mjs", import.meta.url), "utf8"))
     .replace(/^import .*;\n/gm, "")
+    .replaceAll('import("./store.mjs?v=0.1.19")', "loadMockStore()")
+    .replace("await prepareOfflineShell();", "await prepareShellMock();")
     .replace(/\nrender\(\);\ninitialize\(\);\nsetInterval\(.*\);\s*$/, "");
   const context = {
     ...model, defaultEventDay: (event) => model.defaultEventDay(event, now), esc: model.escapeHtml, compressAvatarImage() {}, compressMemoImage: compress,
+    offline: offlineOptions.offline || {}, loadMockStore: async () => offlineOptions.remoteStore,
+    prepareShellMock: async () => {},
+    prompt: () => offlineOptions.answer, localStorage: {
+      getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key)
+    },
+    location: { reload() { reloads++; } },
     document: {
       getElementById: element, querySelectorAll: (selector) => selector === ".sync-pill"
         ? Array.from({ length: 5 }, (_, i) => element(`sync-pill-${i}`)) : [],
@@ -72,6 +83,23 @@ async function setup(userName, compress = async () => "data:image/jpeg;base64,ne
       render();
     };
     globalThis.setStore = (value) => { store = value; };
+    globalThis.setOnlineReady = () => {
+      plansReady = true;
+      storeReady = true;
+      types.forEach((type) => loaded.add(type));
+      loaded.add("memos");
+      render();
+    };
+    globalThis.setOfflineScenario = (snapshot) => {
+      offlineMode = true;
+      session = { ready: true, userName: ${JSON.stringify(userName)} };
+      applyOfflineSnapshot(snapshot);
+      plansReady = true;
+      storeReady = true;
+      types.forEach((type) => loaded.add(type));
+      loaded.add("memos");
+      render();
+    };
     globalThis.setSyncScenario = (ready, plansLoaded, error) => {
       loaded.clear();
       if (ready) types.forEach((type) => loaded.add(type));
@@ -82,8 +110,74 @@ async function setup(userName, compress = async () => "data:image/jpeg;base64,ne
     };
   `, context);
   context.show();
-  return { element, handlers, show: context.show, prepareCircle: context.prepareCircle, setScenario: context.setScenario, setPlanStatus: context.setPlanStatus, setStore: context.setStore, setSyncScenario: context.setSyncScenario };
+  return { element, handlers, show: context.show, prepareCircle: context.prepareCircle, setScenario: context.setScenario, setPlanStatus: context.setPlanStatus, setStore: context.setStore, setOnlineReady: context.setOnlineReady, setSyncScenario: context.setSyncScenario, setOfflineScenario: context.setOfflineScenario, storage, reloads: () => reloads };
 }
+
+test("offline export saves downloaded data only for the current account", async () => {
+  for (const switchAccount of [false, true]) {
+    const saved = [];
+    const downloaded = { events: [{ id: "e" }], circles: [], products: [], eventCircles: [], plans: [], memos: [] };
+    const offline = { locked: async (_user, callback) => callback(), encodeData: (data) => data,
+      saveSnapshot: async (...args) => saved.push(args) };
+    const app = await setup("Alice", undefined, new Date(), { offline });
+    app.setStore({ downloadOfflineData: async () => {
+      if (switchAccount) app.storage.set("ramen_log_active_user_v2", "Bob");
+      return downloaded;
+    } });
+    app.setOnlineReady();
+    await app.handlers.click({ target: { closest: () => ({ dataset: { offlineSave: "" } }) } });
+    assert.equal(saved.length, switchAccount ? 0 : 1);
+    if (!switchAccount) assert.deepEqual(saved[0], ["Alice", downloaded]);
+  }
+});
+
+test("offline conflict resolution preserves pending changes on cancel and syncs the selected version", async () => {
+  for (const answer of [null, "1", "2"]) {
+    const change = { id: "p", status: "bought", operationId: "op" };
+    const snapshot = {
+      pending: { p: change },
+      data: { events: [], circles: [{ id: "c", name: "Circle" }], products: [{ id: "book", name: "Book" }],
+        eventCircles: [], memos: [], plans: [{ id: "p", circleId: "c", productId: "book", status: "bought" }] }
+    };
+    const calls = [];
+    const revision = { status: "soldout" };
+    const offline = {
+      locked: async (_user, callback) => callback(), readSnapshot: async () => snapshot,
+      decodeData: (data) => data, encodeData: (data) => data,
+      planRevision: (plan) => ({ status: plan.status }),
+      resolveChange: async (_user, id, _op, plan) => {
+        delete snapshot.pending[id];
+        snapshot.data.plans[0] = plan;
+        return snapshot;
+      }
+    };
+    const remoteStore = { syncOfflinePlan: async (_user, _change, accepted) => {
+      calls.push(accepted);
+      return accepted ? { applied: true, plan: snapshot.data.plans[0] } : { conflict: true, revision };
+    }, readOfflinePlan: async () => ({ ...snapshot.data.plans[0], status: "soldout" }) };
+    const app = await setup("Alice", undefined, new Date(), { offline, remoteStore, answer });
+    app.setOfflineScenario(snapshot);
+    await app.handlers.change({ target: { matches: () => true } });
+    if (answer === null) {
+      assert.equal(Object.keys(snapshot.pending).length, 1);
+      assert.match(app.element("sync-pill-0").textContent, /未同期1件/);
+      assert.equal(app.storage.get("comike_offline_user_v1"), "Alice");
+      assert.equal(app.reloads(), 0);
+    } else if (answer === "1") {
+      assert.equal(calls.length, 2);
+      assert.equal(calls[1], revision);
+      assert.equal(Object.keys(snapshot.pending).length, 0);
+      assert.equal(app.storage.has("comike_offline_user_v1"), false);
+      assert.equal(app.reloads(), 1);
+    } else {
+      assert.equal(calls.length, 1);
+      assert.equal(snapshot.data.plans[0].status, "soldout");
+      assert.equal(Object.keys(snapshot.pending).length, 0);
+      assert.equal(app.storage.has("comike_offline_user_v1"), false);
+      assert.equal(app.reloads(), 1);
+    }
+  }
+});
 
 test("sync indicators accompany every view heading and reflect loading, errors, and recovery", async () => {
   const html = await readFile(new URL("../comike-log/index.html", import.meta.url), "utf8");

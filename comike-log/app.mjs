@@ -1,6 +1,7 @@
 import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, defaultEventDay, displayLocationPairs, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatLocationPairs, getLocationPairs, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.35";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 import { compressMemoImage } from "./memo-image.mjs?v=0.1.21";
+import * as offline from "./offline.mjs?v=0.1.47";
 
 const $ = (id) => document.getElementById(id);
 const removeIcon = '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>';
@@ -8,6 +9,12 @@ const addIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5
 const data = { events: [], circles: [], products: [], eventCircles: [], plans: [], memos: [] };
 const collapsedPlans = new Set();
 let store;
+let offlineMode = false;
+let offlineBusy = false;
+let offlinePending = 0;
+let availableOfflineUser = "";
+const offlineUserKey = "comike_offline_user_v1";
+const activeUserKey = "ramen_log_active_user_v2";
 let session = { userName: "ゲスト", ready: false };
 let activeEvent = "";
 let activeCircle = "";
@@ -110,6 +117,11 @@ function ownPlans() {
   return isSignedIn() && plansReady ? data.plans : [];
 }
 
+function applyOfflineSnapshot(snapshot) {
+  Object.assign(data, offline.decodeData(snapshot.data));
+  offlinePending = Object.keys(snapshot.pending).length;
+}
+
 function authorHtml(circle) {
   const author = circle?.author?.trim() || "";
   const url = safeExternalUrl(circle?.xUrl);
@@ -148,14 +160,27 @@ function wasPurchased(productId) {
 
 function setDisabled() {
   const disabled = !isSignedIn() || !storeReady || !types.every((type) => loaded.has(type));
-  document.querySelectorAll(".requires-login").forEach((button) => { button.disabled = disabled; });
-  document.querySelectorAll(".requires-memo").forEach((button) => { button.disabled = disabled || !loaded.has("memos"); });
+  document.querySelectorAll(".requires-login").forEach((button) => {
+    button.disabled = disabled || offlineBusy || (offlineMode && !button.dataset.planStatus);
+  });
+  document.querySelectorAll(".requires-memo").forEach((button) => { button.disabled = disabled || offlineBusy || offlineMode || !loaded.has("memos"); });
+  document.querySelectorAll("[data-offline-save]").forEach((button) => {
+    button.disabled = offlineBusy || offlineMode || disabled || !plansReady || !loaded.has("memos") || failures.size > 0;
+  });
+  document.querySelectorAll("[data-offline-toggle]").forEach((input) => {
+    input.checked = offlineMode;
+    input.disabled = offlineBusy || (!offlineMode && !availableOfflineUser);
+  });
+  if (offlineMode) {
+    $("openAccountBtn").disabled = true;
+    $("openBugReportsBtn").disabled = true;
+  }
   const syncing = !types.every((type) => loaded.has(type)) || (isSignedIn() && !plansReady);
-  const status = failures.size ? "同期エラー" : !types.every((type) => loaded.has(type))
+  const status = offlineMode ? `オフライン${offlinePending ? `（未同期${offlinePending}件）` : ""}` : failures.size ? "同期エラー" : !types.every((type) => loaded.has(type))
     ? "データを読み込み中です..." : isSignedIn() && !plansReady ? "購入予定を読み込み中です..." : "Firestore同期済み";
   document.querySelectorAll(".sync-pill").forEach((pill) => {
     if (pill.textContent !== status) pill.textContent = status;
-    pill.classList.toggle("syncing", !failures.size && syncing);
+    pill.classList.toggle("syncing", offlineMode || (!failures.size && syncing));
     pill.classList.toggle("sync-error", Boolean(failures.size));
   });
 }
@@ -179,6 +204,13 @@ function render() {
   $("productsView").hidden = activeTab !== "circles" || !activeCircle;
   $("memosView").hidden = activeTab !== "memos";
   $("eventView").hidden = !activeEvent;
+  const view = activeEvent ? "eventView" : activeTab === "circles" ? (activeCircle ? "productsView" : "circlesView")
+    : activeTab === "memos" ? "memosView" : "eventsView";
+  const heading = $(view).querySelector?.(".section-heading");
+  if (heading) {
+    if ($("offlineControls").parentElement !== heading) heading.append($("offlineControls"));
+    $("offlineControls").hidden = false;
+  }
   document.querySelectorAll("[data-tab]").forEach((button) => button.classList.toggle("active", button.dataset.tab === activeTab));
   const selectedEvent = data.events.find((event) => event.id === activeEvent);
   const showBudget = Boolean(activeEvent) && isSignedIn() && plansReady &&
@@ -579,6 +611,7 @@ function renderProductSuggestions() {
 }
 
 function requireLogin() {
+  if (offlineMode) { notify("オフライン中は購入状態のみ変更できます"); return false; }
   if (isSignedIn() && storeReady && types.every((type) => loaded.has(type))) return true;
   notify("ログインとデータの読み込みが必要です");
   return false;
@@ -730,6 +763,31 @@ attachForm("planForm", () => {
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (!button) return;
+  if (button.dataset.offlineSave !== undefined) {
+    if (offlineBusy || offlineMode || !isSignedIn() || !plansReady || !loaded.has("memos") || failures.size) return;
+    offlineBusy = true;
+    render();
+    try {
+      const userName = session.userName;
+      await offline.locked(userName, async () => {
+        if (localStorage.getItem(activeUserKey) !== userName) throw new Error("アカウントが変更されました");
+        await prepareOfflineShell();
+        const downloaded = await store.downloadOfflineData(userName);
+        if (!isSignedIn() || session.userName !== userName || localStorage.getItem(activeUserKey) !== userName) {
+          throw new Error("アカウントが変更されました");
+        }
+        await offline.saveSnapshot(userName, offline.encodeData(downloaded));
+      });
+      notify("端末に保存しました。オフラインに切り替えて利用できます");
+    } catch (error) {
+      console.error(error);
+      notify(error.message || "端末に保存できませんでした");
+    } finally {
+      offlineBusy = false;
+      render();
+    }
+    return;
+  }
   if (button.id === "backToCircleChoices") {
     selectedEventCircle = "";
     renderEventCircleChoices();
@@ -1032,12 +1090,34 @@ document.addEventListener("click", async (event) => {
     return;
   }
   if (button.dataset.planStatus) {
-    if (!requireLogin() || !plansReady) return;
+    if ((!offlineMode && !requireLogin()) || !isSignedIn() || !plansReady || offlineBusy) return;
     const plan = ownPlans().find((item) => item.id === button.dataset.planStatus && item.eventId === activeEvent);
     if (!plan || !["planned", "bought", "soldout"].includes(button.dataset.status)) return;
     button.disabled = true;
-    try { await store.setPlanStatus(plan.id, button.dataset.status); }
-    catch (error) { console.error(error); notify("更新できませんでした。通信状況を確認してください"); }
+    try {
+      if (offlineMode) {
+        if (localStorage.getItem(activeUserKey) !== session.userName) throw new Error("アカウントが変更されました");
+        const snapshot = await offline.locked(session.userName, () =>
+          offline.changeStatus(session.userName, plan.id, button.dataset.status, plan.status));
+        applyOfflineSnapshot(snapshot);
+        render();
+      } else {
+        await store.setPlanStatus(plan.id, button.dataset.status);
+      }
+    }
+    catch (error) {
+      console.error(error);
+      if (offlineMode) {
+        try {
+          const snapshot = await offline.readSnapshot(session.userName);
+          if (snapshot) { applyOfflineSnapshot(snapshot); render(); }
+        } catch (readError) {
+          console.error(readError);
+          showError("offline", "端末内のデータを読み直せませんでした。再読み込みしてください。", readError);
+        }
+      }
+      notify(error.message || "更新できませんでした。通信状況を確認してください");
+    }
     finally { button.disabled = false; }
   }
   if (button.dataset.removePlan) {
@@ -1053,6 +1133,80 @@ document.addEventListener("click", async (event) => {
 document.querySelectorAll(".modal-backdrop").forEach((backdrop) => backdrop.addEventListener("click", (event) => {
   if (event.target === backdrop) modal(backdrop.id, false);
 }));
+document.addEventListener("change", async (event) => {
+  if (!event.target.matches("[data-offline-toggle]") || offlineBusy) return;
+  offlineBusy = true;
+  render();
+  try {
+    const userName = offlineMode ? session.userName : availableOfflineUser;
+    if (!userName || userName === "ゲスト" || localStorage.getItem(activeUserKey) !== userName) throw new Error("ログイン中のアカウントを確認してください");
+    await offline.locked(userName, async () => {
+      let snapshot = await offline.readSnapshot(userName);
+      if (!snapshot) throw new Error("先に「端末に保存」を押してください");
+      if (!offlineMode) {
+        const saved = new Date(snapshot.savedAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" });
+        if (!confirm(`${saved}に端末へ保存したデータを使用します。保存後のオンラインの変更は反映されません。切り替えますか？`)) return;
+        localStorage.setItem(offlineUserKey, userName);
+        location.reload();
+        return;
+      }
+      let remoteStore;
+      try {
+        remoteStore = await import("./store.mjs?v=0.1.19");
+      } catch (error) {
+        throw new Error("オンライン接続を確認し、画面を再読み込みしてから再試行してください。未同期の変更は端末に残っています", { cause: error });
+      }
+      for (const change of Object.values(snapshot.pending)) {
+        let accepted = null;
+        while (true) {
+          if (localStorage.getItem(activeUserKey) !== userName) throw new Error("アカウントが変更されました。同期を中止します");
+          const result = await remoteStore.syncOfflinePlan(userName, change, accepted);
+          if (result.applied) {
+            snapshot = await offline.resolveChange(userName, change.id, change.operationId, offline.encodeData(result.plan));
+            break;
+          }
+          const plan = data.plans.find((item) => item.id === change.id);
+          const product = productById(plan?.productId);
+          const label = `${circleName(plan?.circleId)} / ${product?.name || "不明な商品"}${plan?.day ? ` / ${plan.day}日目` : ""}`;
+          const names = { planned: "未購入", bought: "購入済み", soldout: "完売" };
+          const remote = result.missing ? "削除済み" : names[result.revision.status] || "不明";
+          const answer = prompt(`${label}\n別の画面で変更されています。\n端末: ${names[change.status]} / Firestore: ${remote}\n${result.missing ? "2: Firestore側を使う" : "1: 端末側を使う / 2: Firestore側を使う"}\n中止する場合はキャンセルしてください`);
+          if (answer === "2") {
+            const serverPlan = await remoteStore.readOfflinePlan(userName, change.id);
+            const currentRevision = serverPlan ? offline.planRevision(offline.encodeData(serverPlan)) : null;
+            if (JSON.stringify(currentRevision) !== JSON.stringify(result.missing ? null : result.revision)) {
+              accepted = null;
+              continue;
+            }
+            snapshot = await offline.resolveChange(userName, change.id, change.operationId,
+              serverPlan ? offline.encodeData(serverPlan) : null);
+            break;
+          }
+          if (answer !== "1" || result.missing) throw new Error("同期を中止しました。未同期の変更は端末に残っています");
+          accepted = result.revision;
+        }
+      }
+      if (localStorage.getItem(activeUserKey) !== userName) throw new Error("アカウントが変更されました。同期を中止します");
+      localStorage.removeItem(offlineUserKey);
+      location.reload();
+    });
+  } catch (error) {
+    console.error(error);
+    if (offlineMode) {
+      try {
+        const snapshot = await offline.readSnapshot(session.userName);
+        if (snapshot) applyOfflineSnapshot(snapshot);
+      } catch (readError) {
+        console.error(readError);
+        showError("offline", "端末内のデータを読み直せませんでした。再読み込みしてください。", readError);
+      }
+    }
+    notify(error.message || "切り替えできませんでした。通信状況を確認してください");
+  } finally {
+    offlineBusy = false;
+    render();
+  }
+});
 $("planProduct").addEventListener("change", updateNewProductFields);
 $("eventLocationFilter").addEventListener("change", (event) => {
   activeLocation = event.target.value;
@@ -1080,12 +1234,31 @@ setupAvatarInput("circle");
 setupAvatarInput("eventCircle");
 
 function scheduleAutomatic(delay = 250) {
+  if (offlineMode) return;
   if (automaticRunning) {
     automaticPending = true;
     return;
   }
   clearTimeout(automaticTimer);
   automaticTimer = setTimeout(processAutomaticEvents, delay);
+}
+
+async function prepareOfflineShell() {
+  if (!("serviceWorker" in navigator)) throw new Error("このブラウザはオフライン起動に対応していません");
+  const registration = await navigator.serviceWorker.register("./sw.js");
+  const ready = await Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise((_, reject) => setTimeout(() => reject(new Error("オフライン起動の準備に失敗しました。通信状況を確認してください")), 15000))
+  ]);
+  const worker = ready.active || registration.active;
+  if (!worker) throw new Error("オフライン起動の準備ができませんでした");
+  const valid = await new Promise((resolve, reject) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => reject(new Error("オフライン起動の準備が完了しませんでした")), 15000);
+    channel.port1.onmessage = (event) => { clearTimeout(timer); channel.port1.close(); resolve(event.data); };
+    worker.postMessage("verify-cache", [channel.port2]);
+  });
+  if (valid !== "comike-offline-shell-v0.1.47") throw new Error("オフライン起動の準備ができません。再読み込みして再度お試しください");
 }
 
 async function processAutomaticEvents() {
@@ -1213,13 +1386,35 @@ function connectPersonalData() {
 }
 
 window.addEventListener("account-session-changed", (event) => {
+  if (offlineMode) return;
   session = event.detail;
+  availableOfflineUser = localStorage.getItem(activeUserKey) || "";
   connectPlans();
   connectPersonalData();
   render();
 });
 
 async function initialize() {
+  availableOfflineUser = localStorage.getItem(activeUserKey) || "";
+  render();
+  const offlineUser = localStorage.getItem(offlineUserKey);
+  if (offlineUser) {
+    offlineMode = true;
+    session = { ready: true, userName: offlineUser };
+    try {
+      if (localStorage.getItem(activeUserKey) !== offlineUser) throw new Error("保存したアカウントと現在のアカウントが異なります");
+      const snapshot = await offline.readSnapshot(offlineUser);
+      if (!snapshot) throw new Error("端末に保存されたデータがありません");
+      applyOfflineSnapshot(snapshot);
+      storeReady = true;
+      plansReady = true;
+      [...types, "memos"].forEach((type) => loaded.add(type));
+    } catch (error) {
+      showError("offline", `オフラインデータを読み込めませんでした。${error.message}`, error);
+    }
+    render();
+    return;
+  }
   try {
     const response = await fetch("/home/");
     if (!response.ok) throw new Error(`Account UI HTTP ${response.status}`);
@@ -1234,7 +1429,7 @@ async function initialize() {
     showError("account", "アカウント画面を読み込めませんでした。再読み込みしてください。", error);
   }
   try {
-    store = await import("./store.mjs?v=0.1.18");
+    store = await import("./store.mjs?v=0.1.19");
     storeReady = true;
     connectPlans();
     connectPersonalData();

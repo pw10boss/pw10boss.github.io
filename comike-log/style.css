@@ -8,6 +8,15 @@ button { cursor: pointer; }
 .sync-pill { font-size: 0.75rem; padding: 5px 10px; border-radius: 999px; background: #dcfce7; color: #15803d; font-weight: 700; }
 .sync-pill.syncing { background: #fef3c7; color: #92400e; }
 .sync-pill.sync-error { background: #fff1f2; color: #be123c; }
+.offline-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.offline-controls[hidden] { display: none; }
+.offline-save { padding: 5px 9px; border: 1px solid #d6d3d1; border-radius: 999px; background: #fff; color: #292524; font-size: 0.75rem; font-weight: 700; }
+.offline-switch-label { display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; font-weight: 700; color: #fff; }
+.offline-switch-label input { width: 34px; height: 20px; appearance: none; margin: 0; border-radius: 999px; background: #78716c; cursor: pointer; }
+.offline-switch-label input::before { content: ""; display: block; width: 16px; height: 16px; margin: 2px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.offline-switch-label input:checked { background: #15803d; }
+.offline-switch-label input:checked::before { transform: translateX(14px); }
+.offline-switch-label input:focus-visible { outline: 2px solid #fbbf24; outline-offset: 3px; }
 .card-list { display: grid; gap: 12px; }
 .card { padding: 14px; border: 1px solid #e5dfd7; border-radius: 14px; background: #fff; box-shadow: 0 2px 10px rgba(28,25,23,0.06); overflow-wrap: anywhere; }
 .card h2, .card h3 { margin: 0 0 6px; font-size: 1.1rem; }
