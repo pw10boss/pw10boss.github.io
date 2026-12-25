@@ -1273,7 +1273,7 @@ async function prepareOfflineShell() {
     channel.port1.onmessage = (event) => { clearTimeout(timer); channel.port1.close(); resolve(event.data); };
     worker.postMessage("verify-cache", [channel.port2]);
   });
-  if (valid !== "comike-offline-shell-v0.1.48") throw new Error("オフライン起動の準備ができません。再読み込みして再度お試しください");
+  if (valid !== "comike-offline-shell-v0.1.49") throw new Error("オフライン起動の準備ができません。再読み込みして再度お試しください");
 }
 
 async function processAutomaticEvents() {

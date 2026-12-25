@@ -131,5 +131,11 @@ body.event-open { padding-bottom: calc(136px + env(safe-area-inset-bottom)); }
   .home-version { font-size: 0.58rem; }
   .brand-mark { width: 30px; height: 30px; }
   .section-head { padding: 16px 12px; gap: 8px; }
-  .section-heading { gap: 6px; }
+  .section-heading { gap: 4px; }
+  .section-head h1 { font-size: 1rem; }
+  .sync-pill { padding: 5px 25px 5px 7px; font-size: 0.65rem; }
+  .sync-pill.offline { padding: 5px 7px 5px 25px; }
+  .sync-thumb { right: 5px; width: 16px; height: 16px; }
+  .offline .sync-thumb { left: 5px; }
+  .offline-controls { gap: 4px; }
 }

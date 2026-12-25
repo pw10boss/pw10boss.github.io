@@ -1,8 +1,8 @@
-const CACHE = "comike-offline-shell-v0.1.48";
+const CACHE = "comike-offline-shell-v0.1.49";
 const ASSETS = [
   "/comike-log/", "/comike-log/index.html",
-  "/comike-log/style.css?v=0.1.48", "/home/style.css?v=6",
-  "/comike-log/app.mjs?v=0.1.48", "/comike-log/model.mjs?v=0.1.35",
+  "/comike-log/style.css?v=0.1.49", "/home/style.css?v=6",
+  "/comike-log/app.mjs?v=0.1.49", "/comike-log/model.mjs?v=0.1.35",
   "/comike-log/offline.mjs?v=0.1.47", "/home/avatar.mjs?v=0.3.0",
   "/comike-log/memo-image.mjs?v=0.1.21"
 ];
