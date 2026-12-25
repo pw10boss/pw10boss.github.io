@@ -178,11 +178,10 @@ function setDisabled() {
   const syncing = !types.every((type) => loaded.has(type)) || (isSignedIn() && !plansReady);
   const status = offlineMode ? `オフライン${offlinePending ? `（未同期${offlinePending}件）` : ""}` : failures.size ? "同期エラー" : !types.every((type) => loaded.has(type))
     ? "データを読み込み中です..." : isSignedIn() && !plansReady ? "購入予定を読み込み中です..." : "Firestore同期済み";
-  document.querySelectorAll(".sync-pill").forEach((pill) => {
-    if (pill.textContent !== status) pill.textContent = status;
-    pill.classList.toggle("syncing", offlineMode || (!failures.size && syncing));
-    pill.classList.toggle("sync-error", Boolean(failures.size));
-  });
+  if ($("syncStatus").textContent !== status) $("syncStatus").textContent = status;
+  $("syncSwitch").classList.toggle("syncing", !offlineMode && !failures.size && syncing);
+  $("syncSwitch").classList.toggle("sync-error", !offlineMode && Boolean(failures.size));
+  $("syncSwitch").classList.toggle("offline", offlineMode);
 }
 
 function render() {
@@ -1133,6 +1132,22 @@ document.addEventListener("click", async (event) => {
 document.querySelectorAll(".modal-backdrop").forEach((backdrop) => backdrop.addEventListener("click", (event) => {
   if (event.target === backdrop) modal(backdrop.id, false);
 }));
+let syncTouchStart = null;
+$("syncSwitch").addEventListener("touchstart", (event) => {
+  syncTouchStart = event.touches.length === 1
+    ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+}, { passive: true });
+$("syncSwitch").addEventListener("touchend", (event) => {
+  if (syncTouchStart === null || event.changedTouches.length !== 1) return;
+  const delta = event.changedTouches[0].clientX - syncTouchStart.x;
+  const vertical = event.changedTouches[0].clientY - syncTouchStart.y;
+  syncTouchStart = null;
+  if (Math.abs(delta) < 24 || Math.abs(delta) <= Math.abs(vertical)) return;
+  event.preventDefault();
+  const input = document.querySelector("[data-offline-toggle]");
+  if (!input.disabled && ((delta < 0 && !input.checked) || (delta > 0 && input.checked))) input.click();
+}, { passive: false });
+$("syncSwitch").addEventListener("touchcancel", () => { syncTouchStart = null; });
 document.addEventListener("change", async (event) => {
   if (!event.target.matches("[data-offline-toggle]") || offlineBusy) return;
   offlineBusy = true;
@@ -1258,7 +1273,7 @@ async function prepareOfflineShell() {
     channel.port1.onmessage = (event) => { clearTimeout(timer); channel.port1.close(); resolve(event.data); };
     worker.postMessage("verify-cache", [channel.port2]);
   });
-  if (valid !== "comike-offline-shell-v0.1.47") throw new Error("オフライン起動の準備ができません。再読み込みして再度お試しください");
+  if (valid !== "comike-offline-shell-v0.1.48") throw new Error("オフライン起動の準備ができません。再読み込みして再度お試しください");
 }
 
 async function processAutomaticEvents() {

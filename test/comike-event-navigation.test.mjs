@@ -43,6 +43,7 @@ async function setup(userName, compress = async () => "data:image/jpeg;base64,ne
     document: {
       getElementById: element, querySelectorAll: (selector) => selector === ".sync-pill"
         ? Array.from({ length: 5 }, (_, i) => element(`sync-pill-${i}`)) : [],
+      querySelector: (selector) => selector === "[data-offline-toggle]" ? element("offlineToggle") : null,
       addEventListener(type, handler) { handlers[type] = handler; },
       body: { classList: { toggle() {} } }
     },
@@ -160,7 +161,9 @@ test("offline conflict resolution preserves pending changes on cancel and syncs 
     await app.handlers.change({ target: { matches: () => true } });
     if (answer === null) {
       assert.equal(Object.keys(snapshot.pending).length, 1);
-      assert.match(app.element("sync-pill-0").textContent, /未同期1件/);
+      assert.match(app.element("syncStatus").textContent, /未同期1件/);
+      assert.equal(app.element("syncSwitch").classList.contains("offline"), true);
+      assert.equal(app.element("syncSwitch").classList.contains("syncing"), false);
       assert.equal(app.storage.get("comike_offline_user_v1"), "Alice");
       assert.equal(app.reloads(), 0);
     } else if (answer === "1") {
@@ -183,8 +186,10 @@ test("sync indicators accompany every view heading and reflect loading, errors, 
   const html = await readFile(new URL("../comike-log/index.html", import.meta.url), "utf8");
   for (const id of ["eventsView", "circlesView", "productsView", "memosView", "eventView"]) {
     const section = html.match(new RegExp(`<section id="${id}"[^>]*>([\\s\\S]*?)</section>`))[1];
-    assert.match(section, /<div class="section-heading"><h1[^>]*>[^<]*<\/h1><span class="sync-pill syncing" role="status">/);
+    assert.match(section, /<div class="section-heading"><h1[^>]*>[^<]*<\/h1><\/div>/);
   }
+  assert.match(html, /<label class="sync-pill syncing" id="syncSwitch">[\s\S]*?data-offline-toggle role="switch"/);
+  assert.match(html, /data-offline-save aria-label="端末に保存"/);
   const app = await setup("Alice");
   for (const [ready, plansLoaded, error, text, syncing, failed] of [
     [false, false, "", "データを読み込み中です...", true, false],
@@ -193,13 +198,34 @@ test("sync indicators accompany every view heading and reflect loading, errors, 
     [true, true, "", "Firestore同期済み", false, false]
   ]) {
     app.setSyncScenario(ready, plansLoaded, error);
-    for (let i = 0; i < 5; i++) {
-      const pill = app.element(`sync-pill-${i}`);
-      assert.equal(pill.textContent, text);
-      assert.equal(pill.classList.contains("syncing"), syncing);
-      assert.equal(pill.classList.contains("sync-error"), failed);
-    }
+    assert.equal(app.element("syncStatus").textContent, text);
+    assert.equal(app.element("syncSwitch").classList.contains("syncing"), syncing);
+    assert.equal(app.element("syncSwitch").classList.contains("sync-error"), failed);
   }
+});
+
+test("swiping the sync indicator toggles only in the intended direction", async () => {
+  const app = await setup("Alice");
+  const toggle = app.element("offlineToggle");
+  let clicks = 0;
+  toggle.click = () => { clicks++; toggle.checked = !toggle.checked; };
+  const swipe = (start, end, vertical = 0) => {
+    let prevented = false;
+    app.element("syncSwitch").handlers.touchstart({ touches: [{ clientX: start, clientY: 0 }] });
+    app.element("syncSwitch").handlers.touchend({ changedTouches: [{ clientX: end, clientY: vertical }], preventDefault() { prevented = true; } });
+    return prevented;
+  };
+  assert.equal(swipe(100, 60), true);
+  assert.equal(clicks, 1);
+  swipe(100, 60);
+  assert.equal(clicks, 1);
+  swipe(60, 100);
+  assert.equal(clicks, 2);
+  assert.equal(swipe(100, 90), false);
+  assert.equal(swipe(100, 60, 80), false);
+  toggle.disabled = true;
+  swipe(100, 60);
+  assert.equal(clicks, 2);
 });
 
 test("event title and circle list both open the same event, while edit is owner-only", async () => {
