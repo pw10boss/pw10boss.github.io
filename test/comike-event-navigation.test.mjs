@@ -228,6 +228,52 @@ test("swiping the sync indicator toggles only in the intended direction", async 
   assert.equal(clicks, 2);
 });
 
+test("circle list sorts by name and filters by circle name or author", async () => {
+  const app = await setup("Alice", undefined, new Date(), { offline: { decodeData: (data) => data } });
+  app.setScenario(
+    [{ id: "event1", name: "Event", eventType: "single" }],
+    [
+      { id: "c", name: "さくら", author: "TARO" },
+      { id: "b", name: "かえで", author: "花子" },
+      { id: "a", name: "あおい" },
+      { id: "d", name: "あかね", author: "花子", deletedAt: true }
+    ],
+    [], []
+  );
+  const list = () => app.element("circlesList").innerHTML;
+  assert.ok(list().indexOf("あおい") < list().indexOf("かえで"));
+  assert.ok(list().indexOf("かえで") < list().indexOf("さくら"));
+  assert.doesNotMatch(list(), /あかね/);
+  const search = (value) => {
+    app.element("circleListSearch").value = value;
+    app.element("circleListSearch").handlers.input();
+  };
+  search("カエ");
+  assert.match(list(), /かえで/);
+  assert.doesNotMatch(list(), /さくら|あおい/);
+  search("ｔａｒｏ");
+  assert.match(list(), /さくら/);
+  assert.doesNotMatch(list(), /かえで|あおい/);
+  search("花子");
+  assert.match(list(), /かえで/);
+  assert.doesNotMatch(list(), /あかね/);
+  search("見つからない");
+  assert.match(list(), /該当するサークルはありません/);
+  search("  ");
+  assert.match(list(), /あおい/);
+  assert.match(list(), /さくら/);
+  app.setOfflineScenario({ data: { circles: [
+    { id: "c", name: "さくら", author: "TARO" },
+    { id: "b", name: "かえで", author: "花子" }
+  ] }, pending: {} });
+  search("ｔａｒｏ");
+  assert.match(list(), /さくら/);
+  assert.doesNotMatch(list(), /かえで/);
+  search("");
+  app.setScenario([], [], [], []);
+  assert.match(list(), /サークルはまだ登録されていません/);
+});
+
 test("event title and circle list both open the same event, while edit is owner-only", async () => {
   for (const user of ["Alice", "ゲスト"]) {
     const app = await setup(user);

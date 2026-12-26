@@ -184,6 +184,18 @@ function setDisabled() {
   $("syncSwitch").classList.toggle("offline", offlineMode);
 }
 
+function renderCircleList() {
+  const circleSearch = $("circleListSearch").value.trim();
+  const activeCircles = data.circles.filter((circle) => !circle.deletedAt &&
+    (!circleSearch || nameIncludes(circle.name, circleSearch) || nameIncludes(circle.author, circleSearch))).sort(compareNames);
+  $("circlesList").innerHTML = activeCircles.length ? activeCircles.map((circle) => `
+    <article class="card"><div class="circle-card-head"><button type="button" class="circle-avatar-button" data-circle="${esc(circle.id)}" aria-label="${esc(circle.name)}の同人誌を表示">${circleAvatarHtml(circle, "circle-avatar-image")}</button><div class="circle-card-details"><h2><button type="button" class="event-title" data-circle="${esc(circle.id)}">${esc(circle.name)}</button></h2><p class="muted">${authorHtml(circle)}</p></div></div>
+      ${canManage(circle) ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-circle="${esc(circle.id)}">編集</button>
+      ${(isAdmin() || circle.createdBy === session.userName) ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-circle="${esc(circle.id)}">削除</button>` : ""}</div>` : ""}
+    </article>`).join("")
+    : `<p class="muted">${circleSearch ? "該当するサークルはありません。" : "サークルはまだ登録されていません。"}</p>`;
+}
+
 function render() {
   if (activeEvent && data.events.some((event) => event.id === activeEvent && event.deletedAt)) {
     activeEvent = "";
@@ -226,15 +238,9 @@ function render() {
       <div class="card-actions"><button type="button" class="btn-secondary" data-event="${esc(event.id)}">サークル一覧</button>${canManage(event) ? `<button type="button" class="btn-secondary requires-login" data-edit-event="${esc(event.id)}">編集</button>` : ""}</div>
     </article>`).join("")
     : '<p class="muted">イベントはまだ登録されていません。</p>';
-  const activeCircles = data.circles.filter((circle) => !circle.deletedAt);
+  renderCircleList();
   const activeProducts = data.products.filter((product) =>
     !product.deletedAt && product.circleId === activeCircle).sort(compareNewFirst);
-  $("circlesList").innerHTML = activeCircles.length ? activeCircles.map((circle) => `
-    <article class="card"><div class="circle-card-head"><button type="button" class="circle-avatar-button" data-circle="${esc(circle.id)}" aria-label="${esc(circle.name)}の同人誌を表示">${circleAvatarHtml(circle, "circle-avatar-image")}</button><div class="circle-card-details"><h2><button type="button" class="event-title" data-circle="${esc(circle.id)}">${esc(circle.name)}</button></h2><p class="muted">${authorHtml(circle)}</p></div></div>
-      ${canManage(circle) ? `<div class="card-actions"><button type="button" class="btn-secondary requires-login" data-edit-circle="${esc(circle.id)}">編集</button>
-      ${(isAdmin() || circle.createdBy === session.userName) ? `<button type="button" class="btn-danger-ghost requires-login" data-remove-circle="${esc(circle.id)}">削除</button>` : ""}</div>` : ""}
-    </article>`).join("")
-    : '<p class="muted">サークルはまだ登録されていません。</p>';
   $("productsTitle").textContent = `${circleName(activeCircle)}の同人誌`;
   $("productsList").innerHTML = activeProducts.length ? activeProducts.map((product) => `
     <article class="card"><h2>${editionBadge(product)}${esc(product.name)}</h2><p>${esc(circleName(product.circleId))} · ${esc(product.type)} · ${yen(product.price)}</p>
@@ -1223,6 +1229,10 @@ document.addEventListener("change", async (event) => {
   }
 });
 $("planProduct").addEventListener("change", updateNewProductFields);
+$("circleListSearch").addEventListener("input", () => {
+  renderCircleList();
+  setDisabled();
+});
 $("eventLocationFilter").addEventListener("change", (event) => {
   activeLocation = event.target.value;
   render();
@@ -1273,7 +1283,7 @@ async function prepareOfflineShell() {
     channel.port1.onmessage = (event) => { clearTimeout(timer); channel.port1.close(); resolve(event.data); };
     worker.postMessage("verify-cache", [channel.port2]);
   });
-  if (valid !== "comike-offline-shell-v0.1.50") throw new Error("オフライン起動の準備ができません。再読み込みして再度お試しください");
+  if (valid !== "comike-offline-shell-v0.1.51") throw new Error("オフライン起動の準備ができません。再読み込みして再度お試しください");
 }
 
 async function processAutomaticEvents() {
