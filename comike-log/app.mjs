@@ -1,4 +1,4 @@
-import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, defaultEventDay, displayLocationPairs, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatLocationPairs, formatOfflineNote, getLocationPairs, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.52";
+import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, defaultEventDay, displayLocationPairs, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatLocationPairs, formatOfflineNote, getLocationPairs, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.53";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 import { compressMemoImage } from "./memo-image.mjs?v=0.1.21";
 import * as offline from "./offline.mjs?v=0.1.47";
@@ -1322,7 +1322,7 @@ async function prepareOfflineShell() {
     channel.port1.onmessage = (event) => { clearTimeout(timer); channel.port1.close(); resolve(event.data); };
     worker.postMessage("verify-cache", [channel.port2]);
   });
-  if (valid !== "comike-offline-shell-v0.1.52") throw new Error("オフライン起動の準備ができません。再読み込みして再度お試しください");
+  if (valid !== "comike-offline-shell-v0.1.53") throw new Error("オフライン起動の準備ができません。再読み込みして再度お試しください");
 }
 
 async function processAutomaticEvents() {

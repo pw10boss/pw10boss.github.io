@@ -175,23 +175,47 @@ export function formatOfflineNote(data) {
   const statuses = { planned: "未購入", bought: "購入済み", soldout: "完売" };
   const sections = [];
   for (const event of data.events.filter((item) => !item.deletedAt).sort(compareEventDates)) {
-    const entries = data.eventCircles.filter((entry) => !entry.deletedAt && entry.eventId === event.id && circles.has(entry.circleId))
-      .sort((a, b) => compareNames(circles.get(a.circleId), circles.get(b.circleId)));
+    const entries = data.eventCircles.filter((entry) => !entry.deletedAt && entry.eventId === event.id && circles.has(entry.circleId));
     if (!entries.length) continue;
     const dates = event.startDate ? `（${event.startDate}${event.endDate && event.endDate !== event.startDate ? `〜${event.endDate}` : ""}）` : "";
     const lines = [`【${event.name}】${dates}`];
+    const multiDay = event.eventType === "multi";
+    const groups = new Map();
     for (const entry of entries) {
       const circle = circles.get(entry.circleId);
-      const locations = displayLocationPairs(getLocationPairs(entry.locationPairs, entry.locations));
-      lines.push(`\n■ ${circle.name}${circle.author ? `（${circle.author}）` : ""}`);
-      lines.push(`配置: ${locations.join(" / ") || "未登録"}`);
+      const pairs = getLocationPairs(entry.locationPairs, entry.locations);
       const plans = data.plans.filter((plan) => plan.eventId === event.id && plan.eventCircleId === entry.id && Object.hasOwn(statuses, plan.status));
-      if (!plans.length) lines.push("購入予定なし");
-      for (const plan of plans) {
-        const product = products.get(plan.productId);
-        const day = event.eventType === "multi" && plan.day ? `${plan.day}日目 ` : "";
-        const price = Number.isSafeInteger(plan.price) && plan.price >= 0 ? ` / ${yen(plan.price)}` : "";
-        lines.push(`・${day}${product?.name || "不明な商品"}${price}（${statuses[plan.status]}）`);
+      const planDay = (plan) => Number.isInteger(plan.day) && plan.day > 0 && plan.day <= 10 ? plan.day : 0;
+      const days = multiDay ? new Set([...pairs.map((pair) => pair.day), ...plans.map(planDay)]) : new Set([0]);
+      if (!days.size) days.add(0);
+      for (const day of days) {
+        const dayPairs = multiDay ? pairs.filter((pair) => pair.day === day) : pairs;
+        const locations = [...new Set(multiDay ? dayPairs.map(locationPairLabel).filter(Boolean) : displayLocationPairs(dayPairs))]
+          .sort((a, b) => nameCollator.compare(a.normalize("NFKC"), b.normalize("NFKC")));
+        const dayPlans = multiDay ? plans.filter((plan) => planDay(plan) === day) : plans;
+        if (!groups.has(day)) groups.set(day, []);
+        groups.get(day).push({ entry, circle, locations, plans: dayPlans });
+      }
+    }
+    const days = [...groups.keys()].sort((a, b) => multiDay ? (a || Infinity) - (b || Infinity) : 0);
+    for (const day of days) {
+      if (multiDay) lines.push(`\n［${day ? `${day}日目` : "参加日未設定"}］`);
+      const rows = groups.get(day).sort((a, b) => {
+        const first = (a.locations[0] || "").normalize("NFKC");
+        const second = (b.locations[0] || "").normalize("NFKC");
+        return Number(!first) - Number(!second) || nameCollator.compare(first, second) ||
+          compareNames(a.circle, b.circle) || nameCollator.compare(a.circle.author || "", b.circle.author || "") ||
+          nameCollator.compare(a.entry.id, b.entry.id);
+      });
+      for (const { circle, locations, plans } of rows) {
+        lines.push(`\n■ ${circle.name}${circle.author ? `（${circle.author}）` : ""}`);
+        lines.push(`配置: ${locations.join(" / ") || "未登録"}`);
+        if (!plans.length) lines.push("購入予定なし");
+        for (const plan of plans) {
+          const product = products.get(plan.productId);
+          const price = Number.isSafeInteger(plan.price) && plan.price >= 0 ? ` / ${yen(plan.price)}` : "";
+          lines.push(`・${product?.name || "不明な商品"}${price}（${statuses[plan.status]}）`);
+        }
       }
     }
     sections.push(lines.join("\n"));

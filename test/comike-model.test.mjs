@@ -20,12 +20,53 @@ test("offline note lists active event circles with day-specific placements and p
       { eventId: "e", eventCircleId: "ec", productId: "q", day: 3, price: 0, status: "soldout" }]
   });
   assert.match(note, /冬イベント.*2026-12-29〜2026-12-31/);
-  assert.match(note, /配置: 1日目 東A 10b \/ 2日目 \/ 3日目 西1/);
-  assert.match(note, /1日目 新刊 \/ ¥500（未購入）/);
-  assert.match(note, /2日目 既刊 \/ ¥1,000（購入済み）/);
-  assert.match(note, /3日目 既刊 \/ ¥0（完売）/);
+  assert.match(note, /［1日目］[\s\S]*配置: 東A 10b\n・新刊 \/ ¥500（未購入）/);
+  assert.match(note, /［2日目］[\s\S]*配置: 未登録\n・既刊 \/ ¥1,000（購入済み）/);
+  assert.match(note, /［3日目］[\s\S]*配置: 西1\n・既刊 \/ ¥0（完売）/);
+  assert.match(note, /［参加日未設定］/);
   assert.match(note, /あおい[\s\S]*配置: 未登録\n購入予定なし/);
   assert.doesNotMatch(note, /削除イベント|削除サークル|東A-10b/);
+});
+
+test("offline note sorts each day's circles by placement, not name or priority", () => {
+  const note = formatOfflineNote({
+    events: [{ id: "e", name: "イベント", eventType: "multi" }],
+    circles: [{ id: "a", name: "あおい" }, { id: "b", name: "さくら" }, { id: "c", name: "ひまわり" }],
+    eventCircles: [
+      { id: "a", eventId: "e", circleId: "a", priority: 1, locations: ["1日目 東A 10", "2日目 東A 1"] },
+      { id: "b", eventId: "e", circleId: "b", locations: ["1日目 東A 2", "2日目 東A 10", "10日目 西1"] },
+      { id: "c", eventId: "e", circleId: "c", locationPairs: [{ day: 1, location1: "", location2: "" }] }
+    ],
+    products: [{ id: "p", name: "新刊" }, { id: "q", name: "既刊" }],
+    plans: [{ eventId: "e", eventCircleId: "a", productId: "p", day: 1, status: "planned" },
+      { eventId: "e", eventCircleId: "a", productId: "q", day: 2, status: "bought" },
+      { eventId: "e", eventCircleId: "c", productId: "p", status: "planned" }]
+  });
+  const day1 = note.slice(note.indexOf("［1日目］"), note.indexOf("［2日目］"));
+  const day2 = note.slice(note.indexOf("［2日目］"), note.indexOf("［10日目］"));
+  assert.ok(day1.indexOf("さくら") < day1.indexOf("あおい"));
+  assert.ok(day1.indexOf("あおい") < day1.indexOf("ひまわり"));
+  assert.match(day1, /新刊/);
+  assert.doesNotMatch(day1, /既刊/);
+  assert.ok(day2.indexOf("あおい") < day2.indexOf("さくら"));
+  assert.match(day2, /既刊/);
+  assert.doesNotMatch(day2, /新刊/);
+  assert.ok(note.indexOf("［10日目］") < note.indexOf("［参加日未設定］"));
+  assert.match(note.slice(note.indexOf("［参加日未設定］")), /ひまわり[\s\S]*新刊/);
+});
+
+test("offline note sorts single-day events by placement and leaves missing placements last", () => {
+  const note = formatOfflineNote({
+    events: [{ id: "e", name: "単日", eventType: "single" }],
+    circles: [{ id: "a", name: "あおい" }, { id: "b", name: "さくら" }, { id: "c", name: "ひまわり" }],
+    eventCircles: [{ id: "a", eventId: "e", circleId: "a", locations: ["東A 10"] },
+      { id: "b", eventId: "e", circleId: "b", locations: ["東A 2"] },
+      { id: "c", eventId: "e", circleId: "c" }],
+    products: [], plans: []
+  });
+  assert.ok(note.indexOf("さくら") < note.indexOf("あおい"));
+  assert.ok(note.indexOf("あおい") < note.indexOf("ひまわり"));
+  assert.doesNotMatch(note, /参加日未設定/);
 });
 
 test("placement pairs are optional, display with a space, and retain legacy entries", () => {
