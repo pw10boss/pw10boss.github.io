@@ -114,10 +114,18 @@ async function setup(userName, compress = async () => "data:image/jpeg;base64,ne
   return { element, handlers, show: context.show, prepareCircle: context.prepareCircle, setScenario: context.setScenario, setPlanStatus: context.setPlanStatus, setStore: context.setStore, setOnlineReady: context.setOnlineReady, setSyncScenario: context.setSyncScenario, setOfflineScenario: context.setOfflineScenario, storage, reloads: () => reloads };
 }
 
-test("offline export saves downloaded data only for the current account", async () => {
+test("offline export saves only the selected event for the current account", async () => {
   for (const switchAccount of [false, true]) {
     const saved = [];
-    const downloaded = { events: [{ id: "e" }], circles: [], products: [], eventCircles: [], plans: [], memos: [] };
+    const downloaded = {
+      events: [{ id: "event1", name: "C109" }, { id: "event2", name: "別のイベント" }],
+      circles: [{ id: "c1", name: "サークル1" }, { id: "c2", name: "サークル2" }],
+      products: [{ id: "p1", name: "本1" }, { id: "p2", name: "本2" }],
+      eventCircles: [{ id: "ec1", eventId: "event1", circleId: "c1" }, { id: "ec2", eventId: "event2", circleId: "c2" }],
+      plans: [{ id: "plan1", eventId: "event1", eventCircleId: "ec1", productId: "p1", status: "planned" },
+        { id: "plan2", eventId: "event2", eventCircleId: "ec2", productId: "p2", status: "planned" }],
+      memos: [{ id: "memo", text: "個人メモ" }]
+    };
     const offline = { locked: async (_user, callback) => callback(), encodeData: (data) => data,
       saveSnapshot: async (...args) => saved.push(args) };
     const app = await setup("Alice", undefined, new Date(), { offline });
@@ -126,13 +134,19 @@ test("offline export saves downloaded data only for the current account", async 
       return downloaded;
     } });
     app.setOnlineReady();
+    await app.handlers.click({ target: { closest: () => ({ dataset: { event: "event1" } }) } });
     await app.handlers.click({ target: { closest: () => ({ dataset: { offlineSave: "" } }) } });
     assert.equal(saved.length, switchAccount ? 0 : 1);
     assert.equal(app.element("offlineNoteModal").classList.contains("open"), !switchAccount);
     if (!switchAccount) {
-      assert.deepEqual(saved[0], ["Alice", downloaded]);
+      assert.deepEqual(saved[0], ["Alice", {
+        events: [downloaded.events[0]], circles: [downloaded.circles[0]], products: [downloaded.products[0]],
+        eventCircles: [downloaded.eventCircles[0]], plans: [downloaded.plans[0]], memos: []
+      }]);
       assert.equal(app.element("offlineNoteShare").hidden, true);
-      assert.match(app.element("offlineNoteText").value, /サークルはありません/);
+      assert.match(app.element("offlineNoteText").value, /サークル1/);
+      assert.doesNotMatch(app.element("offlineNoteText").value, /別のイベント|サークル2|本2/);
+      assert.match(app.element("offlineNoteEvent").textContent, /C109/);
     }
   }
 });
@@ -143,11 +157,11 @@ test("note export opens only after saving, and shares the saved data on a separa
   const waitForSave = new Promise((resolve) => { finishSave = resolve; });
   const shared = [];
   const downloaded = {
-    events: [{ id: "e", name: "保存したイベント" }],
+    events: [{ id: "event1", name: "保存したイベント" }],
     circles: [{ id: "c", name: "保存したサークル" }],
-    eventCircles: [{ id: "ec", eventId: "e", circleId: "c", locations: ["東A 1"] }],
+    eventCircles: [{ id: "ec", eventId: "event1", circleId: "c", locations: ["東A 1"] }],
     products: [{ id: "p", name: "同人誌" }],
-    plans: [{ eventId: "e", eventCircleId: "ec", productId: "p", status: "planned", price: 500 }], memos: []
+    plans: [{ eventId: "event1", eventCircleId: "ec", productId: "p", status: "planned", price: 500 }], memos: []
   };
   const offline = { locked: async (_user, callback) => callback(), encodeData: (data) => data,
     saveSnapshot: async () => { signalSave(); await waitForSave; } };
@@ -155,6 +169,7 @@ test("note export opens only after saving, and shares the saved data on a separa
   app.setStore({ downloadOfflineData: async () => downloaded });
   app.setOnlineReady();
   const click = (button) => app.handlers.click({ target: { closest: () => button } });
+  await click({ dataset: { event: "event1" } });
   const save = click({ dataset: { offlineSave: "" } });
   await saving;
   assert.equal(app.element("offlineNoteModal").classList.contains("open"), false);
@@ -171,16 +186,65 @@ test("note export opens only after saving, and shares the saved data on a separa
   assert.equal(app.element("offlineNoteText").value, "");
 });
 
+test("saving uses the event selected when tapped even if navigation changes", async () => {
+  let releaseDownload, signalDownload;
+  const started = new Promise((resolve) => { signalDownload = resolve; });
+  const wait = new Promise((resolve) => { releaseDownload = resolve; });
+  const saved = [];
+  const downloaded = {
+    events: [{ id: "event1", name: "イベント1" }, { id: "event2", name: "イベント2" }],
+    circles: [], products: [], eventCircles: [], plans: [], memos: []
+  };
+  const offline = { locked: async (_user, callback) => callback(), encodeData: (data) => data,
+    saveSnapshot: async (...args) => saved.push(args) };
+  const app = await setup("Alice", undefined, new Date(), { offline });
+  app.setScenario(downloaded.events, [], [], []);
+  app.setStore({ downloadOfflineData: async () => { signalDownload(); await wait; return downloaded; } });
+  app.setOnlineReady();
+  const click = (button) => app.handlers.click({ target: { closest: () => button } });
+  const save = click({ dataset: { offlineSave: "" } });
+  await started;
+  await click({ dataset: { event: "event2" } });
+  releaseDownload();
+  await save;
+  assert.deepEqual(saved[0][1].events, [downloaded.events[0]]);
+  assert.match(app.element("offlineNoteEvent").textContent, /イベント1/);
+  assert.match(app.element("offlineNoteText").value, /イベント1/);
+  assert.doesNotMatch(app.element("offlineNoteText").value, /イベント2/);
+});
+
+test("missing or removed events never overwrite offline data", async () => {
+  for (const downloadedEvents of [[], [{ id: "event1", deletedAt: true }]]) {
+    let saves = 0;
+    const offline = { locked: async (_user, callback) => callback(), encodeData: (data) => data,
+      saveSnapshot: async () => saves++ };
+    const app = await setup("Alice", undefined, new Date(), { offline });
+    app.setStore({ downloadOfflineData: async () => ({
+      events: downloadedEvents, circles: [], products: [], eventCircles: [], plans: [], memos: []
+    }) });
+    app.setOnlineReady();
+    const click = (button) => app.handlers.click({ target: { closest: () => button } });
+    await click({ dataset: { offlineSave: "" } });
+    assert.equal(saves, 0);
+    await click({ dataset: { event: "event1" } });
+    await click({ dataset: { offlineSave: "" } });
+    assert.equal(saves, 0);
+    assert.equal(app.element("offlineNoteModal").classList.contains("open"), false);
+    assert.match(app.element("toast").textContent, /イベントが見つかりません/);
+  }
+});
+
 test("failed saving does not offer sharing and a changed account cannot share", async () => {
   for (const fail of [true, false]) {
     let shares = 0;
-    const downloaded = { events: [], circles: [], products: [], eventCircles: [], plans: [], memos: [] };
+    const downloaded = { events: [{ id: "event1", name: "C109" }], circles: [], products: [], eventCircles: [], plans: [], memos: [] };
     const offline = { locked: async (_user, callback) => callback(), encodeData: (data) => data,
       saveSnapshot: async () => { if (fail) throw new Error("未同期の変更があります"); } };
     const app = await setup("Alice", undefined, new Date(), { offline, navigator: { share: async () => shares++ } });
     app.setStore({ downloadOfflineData: async () => downloaded });
     app.setOnlineReady();
     const click = (button) => app.handlers.click({ target: { closest: () => button } });
+    await click({ dataset: { event: "event1" } });
     await click({ dataset: { offlineSave: "" } });
     assert.equal(app.element("offlineNoteModal").classList.contains("open"), !fail);
     if (!fail) {
@@ -195,12 +259,13 @@ test("failed saving does not offer sharing and a changed account cannot share", 
 
 test("share errors preserve selectable text and cancelled sharing is not reported as an error", async () => {
   for (const name of ["AbortError", "NotAllowedError"]) {
-    const downloaded = { events: [], circles: [], products: [], eventCircles: [], plans: [], memos: [] };
+    const downloaded = { events: [{ id: "event1", name: "C109" }], circles: [], products: [], eventCircles: [], plans: [], memos: [] };
     const offline = { locked: async (_user, callback) => callback(), encodeData: (data) => data, saveSnapshot: async () => {} };
     const app = await setup("Alice", undefined, new Date(), { offline, navigator: { share: async () => { const error = new Error("failed"); error.name = name; throw error; } } });
     app.setStore({ downloadOfflineData: async () => downloaded });
     app.setOnlineReady();
     const click = (button) => app.handlers.click({ target: { closest: () => button } });
+    await click({ dataset: { event: "event1" } });
     await click({ dataset: { offlineSave: "" } });
     await click({ id: "offlineNoteShare", dataset: {} });
     assert.match(app.element("offlineNoteText").value, /購入リスト/);
@@ -266,6 +331,9 @@ test("sync indicators accompany every view heading and reflect loading, errors, 
   }
   assert.match(html, /<label class="sync-pill syncing" id="syncSwitch">[\s\S]*?data-offline-toggle role="switch"/);
   assert.match(html, /data-offline-save aria-label="端末に保存"/);
+  const css = await readFile(new URL("../comike-log/style.css", import.meta.url), "utf8");
+  assert.match(css, /#eventView \.offline-save\s*\{\s*display:\s*grid/);
+  assert.doesNotMatch(css, /#eventsView \.offline-save\s*\{\s*display:\s*grid/);
   const app = await setup("Alice");
   for (const [ready, plansLoaded, error, text, syncing, failed] of [
     [false, false, "", "データを読み込み中です...", true, false],

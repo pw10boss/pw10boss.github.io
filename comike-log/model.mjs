@@ -169,6 +169,21 @@ export function locationsForDay(locations, day) {
   });
 }
 
+export function eventOfflineData(data, eventId) {
+  const event = data.events.find((item) => item.id === eventId && !item.deletedAt);
+  if (!event) throw new Error("イベントが見つかりません。端末のデータは更新していません");
+  const eventCircles = data.eventCircles.filter((item) => item.eventId === eventId);
+  const plans = data.plans.filter((item) => item.eventId === eventId);
+  const circleIds = new Set([...eventCircles.map((item) => item.circleId), ...plans.map((item) => item.circleId)]);
+  const productIds = new Set(plans.map((item) => item.productId));
+  return {
+    events: [event],
+    circles: data.circles.filter((item) => circleIds.has(item.id)),
+    products: data.products.filter((item) => productIds.has(item.id)),
+    eventCircles, plans, memos: []
+  };
+}
+
 export function formatOfflineNote(data) {
   const circles = new Map(data.circles.filter((circle) => !circle.deletedAt).map((circle) => [circle.id, circle]));
   const products = new Map(data.products.map((product) => [product.id, product]));
@@ -176,9 +191,12 @@ export function formatOfflineNote(data) {
   const sections = [];
   for (const event of data.events.filter((item) => !item.deletedAt).sort(compareEventDates)) {
     const entries = data.eventCircles.filter((entry) => !entry.deletedAt && entry.eventId === event.id && circles.has(entry.circleId));
-    if (!entries.length) continue;
     const dates = event.startDate ? `（${event.startDate}${event.endDate && event.endDate !== event.startDate ? `〜${event.endDate}` : ""}）` : "";
     const lines = [`【${event.name}】${dates}`];
+    if (!entries.length) {
+      sections.push(`${lines[0]}\n登録されたサークルはありません。`);
+      continue;
+    }
     const multiDay = event.eventType === "multi";
     const groups = new Map();
     for (const entry of entries) {

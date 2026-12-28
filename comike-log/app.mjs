@@ -1,4 +1,4 @@
-import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, defaultEventDay, displayLocationPairs, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatLocationPairs, formatOfflineNote, getLocationPairs, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.53";
+import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, defaultEventDay, displayLocationPairs, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, eventOfflineData, formatLocationPairs, formatOfflineNote, getLocationPairs, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.54";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 import { compressMemoImage } from "./memo-image.mjs?v=0.1.21";
 import * as offline from "./offline.mjs?v=0.1.47";
@@ -170,7 +170,8 @@ function setDisabled() {
   });
   document.querySelectorAll(".requires-memo").forEach((button) => { button.disabled = disabled || offlineBusy || offlineMode || !loaded.has("memos"); });
   document.querySelectorAll("[data-offline-save]").forEach((button) => {
-    button.disabled = offlineBusy || offlineMode || disabled || !plansReady || !loaded.has("memos") || failures.size > 0;
+    button.disabled = offlineBusy || offlineMode || disabled || !plansReady || !loaded.has("memos") || failures.size > 0 ||
+      !activeEvent || !data.events.some((event) => event.id === activeEvent && !event.deletedAt);
   });
   document.querySelectorAll("[data-offline-toggle]").forEach((input) => {
     input.checked = offlineMode;
@@ -260,7 +261,7 @@ function render() {
       ${memo.text ? `<p class="memo-text">${esc(memo.text)}</p>` : ""}
       ${memo.image ? `<img class="memo-image" src="${esc(memo.image)}" alt="メモの写真" />` : ""}
       <div class="card-actions"><button type="button" class="btn-secondary requires-login requires-memo" data-edit-memo="${esc(memo.id)}">編集</button><button type="button" class="btn-danger-ghost requires-login requires-memo" data-remove-memo="${esc(memo.id)}">削除</button></div>
-    </article>`).join("") : '<p class="muted">メモはまだありません。</p>';
+    </article>`).join("") : `<p class="muted">${offlineMode ? "端末の保存データにメモはありません。" : "メモはまだありません。"}</p>`;
   setDisabled();
   if (!activeEvent) return;
   const event = data.events.find((item) => item.id === activeEvent);
@@ -774,7 +775,9 @@ document.addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (!button) return;
   if (button.dataset.offlineSave !== undefined) {
-    if (offlineBusy || offlineMode || !isSignedIn() || !plansReady || !loaded.has("memos") || failures.size) return;
+    if (offlineBusy || offlineMode || !isSignedIn() || !plansReady || !loaded.has("memos") || failures.size ||
+        !activeEvent || !data.events.some((event) => event.id === activeEvent && !event.deletedAt)) return;
+    const eventId = activeEvent;
     offlineBusy = true;
     render();
     let downloaded;
@@ -783,7 +786,7 @@ document.addEventListener("click", async (event) => {
       await offline.locked(userName, async () => {
         if (localStorage.getItem(activeUserKey) !== userName) throw new Error("アカウントが変更されました");
         await prepareOfflineShell();
-        downloaded = await store.downloadOfflineData(userName);
+        downloaded = eventOfflineData(await store.downloadOfflineData(userName), eventId);
         if (!isSignedIn() || session.userName !== userName || localStorage.getItem(activeUserKey) !== userName) {
           throw new Error("アカウントが変更されました");
         }
@@ -793,6 +796,7 @@ document.addEventListener("click", async (event) => {
       if (isSignedIn() && session.userName === userName && localStorage.getItem(activeUserKey) === userName) {
         try {
           $("offlineNoteText").value = formatOfflineNote(downloaded);
+          $("offlineNoteEvent").textContent = `「${downloaded.events[0].name}」の端末保存が完了しました。以前の端末保存データは上書きされています。`;
           $("offlineNoteError").textContent = "";
           $("offlineNoteShare").hidden = typeof navigator.share !== "function";
           noteExportUser = userName;
@@ -1322,7 +1326,7 @@ async function prepareOfflineShell() {
     channel.port1.onmessage = (event) => { clearTimeout(timer); channel.port1.close(); resolve(event.data); };
     worker.postMessage("verify-cache", [channel.port2]);
   });
-  if (valid !== "comike-offline-shell-v0.1.53") throw new Error("オフライン起動の準備ができません。再読み込みして再度お試しください");
+  if (valid !== "comike-offline-shell-v0.1.54") throw new Error("オフライン起動の準備ができません。再読み込みして再度お試しください");
 }
 
 async function processAutomaticEvents() {
