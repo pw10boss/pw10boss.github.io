@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="ja" data-app-id="comike" data-app-version="v0.1.51">
+<html lang="ja" data-app-id="comike" data-app-version="v0.1.52">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#1c1917" />
   <title>コミケ帳</title>
   <link rel="stylesheet" href="/home/style.css?v=6" />
-  <link rel="stylesheet" href="./style.css?v=0.1.51" />
+  <link rel="stylesheet" href="./style.css?v=0.1.52" />
 </head>
 <body>
   <header class="shell-header">
-    <div class="brand-area"><a class="home-brand" href="/home/" title="HOMEへ戻る"><span class="brand-mark">本</span><span>コミケ帳</span></a><span class="home-version">v0.1.51（開発中）</span></div>
+    <div class="brand-area"><a class="home-brand" href="/home/" title="HOMEへ戻る"><span class="brand-mark">本</span><span>コミケ帳</span></a><span class="home-version">v0.1.52（開発中）</span></div>
     <div class="header-actions">
       <button type="button" class="report-button" id="openBugReportsBtn" disabled title="ログインすると利用できます">Report</button>
       <button type="button" class="user-pill-btn" id="openAccountBtn" aria-label="アカウント切り替え・登録"><span class="user-avatar-sm">ゲ</span></button>
@@ -64,6 +64,14 @@
     <button type="button" data-tab="memos">📝<span>メモ</span></button>
   </nav>
 
+  <div class="modal-backdrop" id="offlineNoteModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="offlineNoteTitle">
+    <div class="modal-head"><h2 class="modal-title" id="offlineNoteTitle">端末に保存しました</h2></div>
+    <p>イベントの配置と購入リストもメモに出力しますか？</p>
+    <p class="muted">「共有する」を押し、共有画面で「メモ」を選んでください。共有できない場合は、テキストを選択してコピーできます。</p>
+    <div class="field"><label for="offlineNoteText">出力するテキスト（全イベント）</label><textarea id="offlineNoteText" rows="8" readonly></textarea></div>
+    <p id="offlineNoteError" class="error" role="alert"></p>
+    <div class="modal-foot"><button class="btn-secondary" type="button" data-close="offlineNoteModal">出力しない</button><button class="btn-primary" type="button" id="offlineNoteShare">共有する</button></div>
+  </div></div>
   <div class="modal-backdrop" id="eventModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="eventModalTitle">
     <div class="modal-head"><h2 class="modal-title" id="eventModalTitle">イベント登録</h2><button class="btn-ghost" type="button" data-close="eventModal">✕</button></div>
     <form id="eventForm">
@@ -157,6 +165,6 @@
     <div id="budgetDetail"></div>
     <div class="modal-foot"><button class="btn-secondary" type="button" data-close="budgetModal">閉じる</button></div>
   </div></div>
-  <script type="module" src="./app.mjs?v=0.1.51"></script>
+  <script type="module" src="./app.mjs?v=0.1.52"></script>
 </body>
 </html>

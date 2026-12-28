@@ -47,7 +47,7 @@ async function setup(userName, compress = async () => "data:image/jpeg;base64,ne
       addEventListener(type, handler) { handlers[type] = handler; },
       body: { classList: { toggle() {} } }
     },
-    window: { addEventListener() {} }, console, setTimeout, clearTimeout
+    window: { addEventListener() {} }, navigator: offlineOptions.navigator || {}, console, setTimeout, clearTimeout
   };
   vm.runInNewContext(source + `
     session = { ready: true, userName: ${JSON.stringify(userName)} };
@@ -128,7 +128,83 @@ test("offline export saves downloaded data only for the current account", async 
     app.setOnlineReady();
     await app.handlers.click({ target: { closest: () => ({ dataset: { offlineSave: "" } }) } });
     assert.equal(saved.length, switchAccount ? 0 : 1);
-    if (!switchAccount) assert.deepEqual(saved[0], ["Alice", downloaded]);
+    assert.equal(app.element("offlineNoteModal").classList.contains("open"), !switchAccount);
+    if (!switchAccount) {
+      assert.deepEqual(saved[0], ["Alice", downloaded]);
+      assert.equal(app.element("offlineNoteShare").hidden, true);
+      assert.match(app.element("offlineNoteText").value, /サークルはありません/);
+    }
+  }
+});
+
+test("note export opens only after saving, and shares the saved data on a separate tap", async () => {
+  let finishSave, signalSave;
+  const saving = new Promise((resolve) => { signalSave = resolve; });
+  const waitForSave = new Promise((resolve) => { finishSave = resolve; });
+  const shared = [];
+  const downloaded = {
+    events: [{ id: "e", name: "保存したイベント" }],
+    circles: [{ id: "c", name: "保存したサークル" }],
+    eventCircles: [{ id: "ec", eventId: "e", circleId: "c", locations: ["東A 1"] }],
+    products: [{ id: "p", name: "同人誌" }],
+    plans: [{ eventId: "e", eventCircleId: "ec", productId: "p", status: "planned", price: 500 }], memos: []
+  };
+  const offline = { locked: async (_user, callback) => callback(), encodeData: (data) => data,
+    saveSnapshot: async () => { signalSave(); await waitForSave; } };
+  const app = await setup("Alice", undefined, new Date(), { offline, navigator: { share: async (value) => shared.push(value.text) } });
+  app.setStore({ downloadOfflineData: async () => downloaded });
+  app.setOnlineReady();
+  const click = (button) => app.handlers.click({ target: { closest: () => button } });
+  const save = click({ dataset: { offlineSave: "" } });
+  await saving;
+  assert.equal(app.element("offlineNoteModal").classList.contains("open"), false);
+  assert.equal(shared.length, 0);
+  finishSave();
+  await save;
+  assert.equal(app.element("offlineNoteModal").classList.contains("open"), true);
+  assert.equal(app.element("offlineNoteShare").hidden, false);
+  await click({ id: "offlineNoteShare", dataset: {} });
+  assert.match(shared[0], /保存したイベント/);
+  assert.match(shared[0], /東A 1/);
+  assert.match(shared[0], /同人誌.*500.*未購入/);
+  await click({ dataset: { close: "offlineNoteModal" } });
+  assert.equal(app.element("offlineNoteText").value, "");
+});
+
+test("failed saving does not offer sharing and a changed account cannot share", async () => {
+  for (const fail of [true, false]) {
+    let shares = 0;
+    const downloaded = { events: [], circles: [], products: [], eventCircles: [], plans: [], memos: [] };
+    const offline = { locked: async (_user, callback) => callback(), encodeData: (data) => data,
+      saveSnapshot: async () => { if (fail) throw new Error("未同期の変更があります"); } };
+    const app = await setup("Alice", undefined, new Date(), { offline, navigator: { share: async () => shares++ } });
+    app.setStore({ downloadOfflineData: async () => downloaded });
+    app.setOnlineReady();
+    const click = (button) => app.handlers.click({ target: { closest: () => button } });
+    await click({ dataset: { offlineSave: "" } });
+    assert.equal(app.element("offlineNoteModal").classList.contains("open"), !fail);
+    if (!fail) {
+      app.storage.set("ramen_log_active_user_v2", "Bob");
+      await click({ id: "offlineNoteShare", dataset: {} });
+      assert.equal(app.element("offlineNoteModal").classList.contains("open"), false);
+      assert.equal(app.element("offlineNoteText").value, "");
+    }
+    assert.equal(shares, 0);
+  }
+});
+
+test("share errors preserve selectable text and cancelled sharing is not reported as an error", async () => {
+  for (const name of ["AbortError", "NotAllowedError"]) {
+    const downloaded = { events: [], circles: [], products: [], eventCircles: [], plans: [], memos: [] };
+    const offline = { locked: async (_user, callback) => callback(), encodeData: (data) => data, saveSnapshot: async () => {} };
+    const app = await setup("Alice", undefined, new Date(), { offline, navigator: { share: async () => { const error = new Error("failed"); error.name = name; throw error; } } });
+    app.setStore({ downloadOfflineData: async () => downloaded });
+    app.setOnlineReady();
+    const click = (button) => app.handlers.click({ target: { closest: () => button } });
+    await click({ dataset: { offlineSave: "" } });
+    await click({ id: "offlineNoteShare", dataset: {} });
+    assert.match(app.element("offlineNoteText").value, /購入リスト/);
+    assert.equal(Boolean(app.element("offlineNoteError").textContent), name !== "AbortError");
   }
 });
 

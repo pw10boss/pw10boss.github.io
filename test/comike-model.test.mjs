@@ -1,6 +1,32 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, defaultEventDay, displayLocationPairs, editionLabel, eventDatePassed, eventDates, formatDayLocations, formatLocationPairs, getLocationPairs, locationPairLabel, locationPairsFromLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, defaultEventDay, displayLocationPairs, editionLabel, eventDatePassed, eventDates, formatDayLocations, formatLocationPairs, formatOfflineNote, getLocationPairs, locationPairLabel, locationPairsFromLocations, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl } from "../comike-log/model.mjs";
+
+test("offline note lists active event circles with day-specific placements and purchase statuses", () => {
+  const note = formatOfflineNote({
+    events: [{ id: "e", name: "冬イベント", eventType: "multi", startDate: "2026-12-29", endDate: "2026-12-31" },
+      { id: "deleted", name: "削除イベント", deletedAt: true }],
+    circles: [{ id: "c", name: "さくら", author: "作者" }, { id: "empty", name: "あおい" }, { id: "deleted", name: "削除サークル", deletedAt: true }],
+    eventCircles: [{ id: "ec", eventId: "e", circleId: "c", locationPairs: [
+      { day: 1, location1: "東A", location2: "10b" }, { day: 2, location1: "", location2: "" }
+    ], locations: ["1日目 東A-10b", "3日目 西1"] },
+    { id: "empty", eventId: "e", circleId: "empty" },
+    { id: "removed", eventId: "e", circleId: "c", deletedAt: true },
+    { id: "hidden", eventId: "e", circleId: "deleted" },
+    { id: "hidden-event", eventId: "deleted", circleId: "c" }],
+    products: [{ id: "p", name: "新刊" }, { id: "q", name: "既刊" }],
+    plans: [{ eventId: "e", eventCircleId: "ec", productId: "p", day: 1, price: 500, status: "planned" },
+      { eventId: "e", eventCircleId: "ec", productId: "q", day: 2, price: 1000, status: "bought" },
+      { eventId: "e", eventCircleId: "ec", productId: "q", day: 3, price: 0, status: "soldout" }]
+  });
+  assert.match(note, /冬イベント.*2026-12-29〜2026-12-31/);
+  assert.match(note, /配置: 1日目 東A 10b \/ 2日目 \/ 3日目 西1/);
+  assert.match(note, /1日目 新刊 \/ ¥500（未購入）/);
+  assert.match(note, /2日目 既刊 \/ ¥1,000（購入済み）/);
+  assert.match(note, /3日目 既刊 \/ ¥0（完売）/);
+  assert.match(note, /あおい[\s\S]*配置: 未登録\n購入予定なし/);
+  assert.doesNotMatch(note, /削除イベント|削除サークル|東A-10b/);
+});
 
 test("placement pairs are optional, display with a space, and retain legacy entries", () => {
   const pairs = formatLocationPairs([

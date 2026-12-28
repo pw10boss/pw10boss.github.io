@@ -1,4 +1,4 @@
-import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, defaultEventDay, displayLocationPairs, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatLocationPairs, getLocationPairs, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.35";
+import { calculateBudget, compareEventCircles, compareEventDates, compareNames, compareNewFirst, defaultEventDay, displayLocationPairs, editionLabel, escapeHtml as esc, eventDatePassed, eventDates, formatLocationPairs, formatOfflineNote, getLocationPairs, locationsForDay, nameIncludes, parseEdition, parseLocations, parsePrice, parsePriority, plansComplete, productHistory, sameCircleIdentity, safeExternalUrl, yen, DENOMINATIONS } from "./model.mjs?v=0.1.52";
 import { compressAvatarImage } from "/home/avatar.mjs?v=0.3.0";
 import { compressMemoImage } from "./memo-image.mjs?v=0.1.21";
 import * as offline from "./offline.mjs?v=0.1.47";
@@ -11,6 +11,7 @@ const collapsedPlans = new Set();
 let store;
 let offlineMode = false;
 let offlineBusy = false;
+let noteExportUser = "";
 let offlinePending = 0;
 let availableOfflineUser = "";
 const offlineUserKey = "comike_offline_user_v1";
@@ -93,6 +94,10 @@ function clearError(key) {
 
 function modal(id, open = true) {
   $(id).classList.toggle("open", open);
+  if (id === "offlineNoteModal" && !open) {
+    noteExportUser = "";
+    $("offlineNoteText").value = "";
+  }
 }
 
 function circleName(id) {
@@ -772,24 +777,58 @@ document.addEventListener("click", async (event) => {
     if (offlineBusy || offlineMode || !isSignedIn() || !plansReady || !loaded.has("memos") || failures.size) return;
     offlineBusy = true;
     render();
+    let downloaded;
     try {
       const userName = session.userName;
       await offline.locked(userName, async () => {
         if (localStorage.getItem(activeUserKey) !== userName) throw new Error("アカウントが変更されました");
         await prepareOfflineShell();
-        const downloaded = await store.downloadOfflineData(userName);
+        downloaded = await store.downloadOfflineData(userName);
         if (!isSignedIn() || session.userName !== userName || localStorage.getItem(activeUserKey) !== userName) {
           throw new Error("アカウントが変更されました");
         }
         await offline.saveSnapshot(userName, offline.encodeData(downloaded));
       });
       notify("端末に保存しました。オフラインに切り替えて利用できます");
+      if (isSignedIn() && session.userName === userName && localStorage.getItem(activeUserKey) === userName) {
+        try {
+          $("offlineNoteText").value = formatOfflineNote(downloaded);
+          $("offlineNoteError").textContent = "";
+          $("offlineNoteShare").hidden = typeof navigator.share !== "function";
+          noteExportUser = userName;
+          modal("offlineNoteModal");
+        } catch (error) {
+          console.error(error);
+          notify("端末への保存は完了しましたが、メモ用テキストを作成できませんでした");
+        }
+      }
     } catch (error) {
       console.error(error);
       notify(error.message || "端末に保存できませんでした");
     } finally {
       offlineBusy = false;
       render();
+    }
+    return;
+  }
+  if (button.id === "offlineNoteShare") {
+    if (!noteExportUser || !isSignedIn() || session.userName !== noteExportUser || localStorage.getItem(activeUserKey) !== noteExportUser) {
+      modal("offlineNoteModal", false);
+      notify("アカウントが変更されました");
+      return;
+    }
+    if (typeof navigator.share !== "function") {
+      $("offlineNoteError").textContent = "共有機能を利用できません。テキストを選択してコピーしてください。";
+      return;
+    }
+    $("offlineNoteError").textContent = "";
+    try {
+      await navigator.share({ text: $("offlineNoteText").value });
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        console.error(error);
+        $("offlineNoteError").textContent = "共有できませんでした。テキストを選択してコピーしてください。";
+      }
     }
     return;
   }
@@ -1283,7 +1322,7 @@ async function prepareOfflineShell() {
     channel.port1.onmessage = (event) => { clearTimeout(timer); channel.port1.close(); resolve(event.data); };
     worker.postMessage("verify-cache", [channel.port2]);
   });
-  if (valid !== "comike-offline-shell-v0.1.51") throw new Error("オフライン起動の準備ができません。再読み込みして再度お試しください");
+  if (valid !== "comike-offline-shell-v0.1.52") throw new Error("オフライン起動の準備ができません。再読み込みして再度お試しください");
 }
 
 async function processAutomaticEvents() {
@@ -1387,7 +1426,7 @@ function connectPersonalData() {
     clearError(type);
   }
   clearError("finishEvent");
-  for (const id of ["circleModal", "productModal", "eventCircleModal", "planModal", "budgetModal", "memoModal"]) modal(id, false);
+  for (const id of ["circleModal", "productModal", "eventCircleModal", "planModal", "budgetModal", "memoModal", "offlineNoteModal"]) modal(id, false);
   if (!next) {
     personalTypes.forEach((type) => loaded.add(type));
     return;

@@ -169,6 +169,36 @@ export function locationsForDay(locations, day) {
   });
 }
 
+export function formatOfflineNote(data) {
+  const circles = new Map(data.circles.filter((circle) => !circle.deletedAt).map((circle) => [circle.id, circle]));
+  const products = new Map(data.products.map((product) => [product.id, product]));
+  const statuses = { planned: "未購入", bought: "購入済み", soldout: "完売" };
+  const sections = [];
+  for (const event of data.events.filter((item) => !item.deletedAt).sort(compareEventDates)) {
+    const entries = data.eventCircles.filter((entry) => !entry.deletedAt && entry.eventId === event.id && circles.has(entry.circleId))
+      .sort((a, b) => compareNames(circles.get(a.circleId), circles.get(b.circleId)));
+    if (!entries.length) continue;
+    const dates = event.startDate ? `（${event.startDate}${event.endDate && event.endDate !== event.startDate ? `〜${event.endDate}` : ""}）` : "";
+    const lines = [`【${event.name}】${dates}`];
+    for (const entry of entries) {
+      const circle = circles.get(entry.circleId);
+      const locations = displayLocationPairs(getLocationPairs(entry.locationPairs, entry.locations));
+      lines.push(`\n■ ${circle.name}${circle.author ? `（${circle.author}）` : ""}`);
+      lines.push(`配置: ${locations.join(" / ") || "未登録"}`);
+      const plans = data.plans.filter((plan) => plan.eventId === event.id && plan.eventCircleId === entry.id && Object.hasOwn(statuses, plan.status));
+      if (!plans.length) lines.push("購入予定なし");
+      for (const plan of plans) {
+        const product = products.get(plan.productId);
+        const day = event.eventType === "multi" && plan.day ? `${plan.day}日目 ` : "";
+        const price = Number.isSafeInteger(plan.price) && plan.price >= 0 ? ` / ${yen(plan.price)}` : "";
+        lines.push(`・${day}${product?.name || "不明な商品"}${price}（${statuses[plan.status]}）`);
+      }
+    }
+    sections.push(lines.join("\n"));
+  }
+  return sections.length ? `コミケ帳 購入リスト\n\n${sections.join("\n\n")}` : "コミケ帳 購入リスト\n\n登録されたイベントのサークルはありません。";
+}
+
 export function compareEventCircles(first, second, circles, day = 0) {
   const firstCircle = circles.get(first.circleId) || {};
   const secondCircle = circles.get(second.circleId) || {};
